@@ -34,7 +34,7 @@ On top of that, hardware settings stored on the mouse itself come from whichever
 | Mouse | Hardware settings | Driver |
 |---|---|---|
 | Glorious Model D 2 PRO / O 2 PRO 4K/8K | DPI stages + colours, polling up to 8 kHz, debounce, motion sync, onboard slots, battery | built in (verified on a D 2 PRO) |
-| Razer | DPI / DPI stages, polling rate (incl. HyperPolling where reported), logo / scroll wheel / backlight lighting and brightness, sleep timer, battery | [OpenRazer](https://openrazer.github.io/) |
+| Razer | DPI / DPI stages, polling rate (incl. HyperPolling where reported), logo / scroll wheel / backlight lighting and brightness, sleep timer, battery | [OpenRazer](https://openrazer.github.io/) (your user must be in the `openrazer` group) |
 | Logitech, ASUS ROG, Roccat, many SteelSeries, older Glorious (Model O/D/I), openinput | DPI stages, polling rate, debounce, angle snapping, LEDs, onboard profiles | libratbag (`ratbagd`, the engine behind Piper) |
 | SteelSeries (Rival, Sensei, Aerox, Prime…) | DPI presets, polling rate, LED colours, light effects, battery | [rivalcfg](https://github.com/flozz/rivalcfg) |
 | Anything else | – (tells you if the maker has a web/Windows configurator, or if it's set with buttons on the mouse) | – |
@@ -139,7 +139,17 @@ Remove it with `./uninstall.sh` (add `--purge` to delete profiles and settings t
 Install the one for your mouse; MouseForge picks it up automatically, and **Setup check** tells you
 which one you need:
 - **libratbag** (`ratbagd`): Logitech, ASUS ROG, Roccat, many SteelSeries, older Glorious mice
-- **OpenRazer**: Razer mice
+- **OpenRazer**: Razer mice. OpenRazer only talks to users in its group (`openrazer` on Arch and most
+  distributions, `plugdev` on older Debian/Ubuntu packages), so after installing it:
+
+  ```bash
+  sudo gpasswd -a $USER openrazer
+  systemctl --user enable --now openrazer-daemon
+  ```
+
+  then **log out and back in**: group changes only apply to new login sessions. Until then MouseForge
+  shows a warning on Razer mice, and **Setup check** says whether you still need to join the group or
+  just log in again.
 - **rivalcfg**: SteelSeries mice
 
 ## GUI

@@ -92,6 +92,11 @@ class OpenRazer(WriteOnlyState, Backend):
         self.dev = dev
         self._caps = None
 
+    def problems(self):
+        from .. import vendors
+        access = vendors.openrazer_access()
+        return [access["message"]] if access else []
+
     @classmethod
     def probe(cls, mouse):
         if mouse.vendor != 0x1532:

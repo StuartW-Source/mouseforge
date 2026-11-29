@@ -119,14 +119,67 @@ def tool_installed(key: str) -> bool:
     return False
 
 
+# -- group membership ------------------------------------------------------------------
+
+def group_status(name: str) -> str:
+    """'member' (active in this session), 'relogin' (added, but not since logging in), 'missing', or
+    'no_group'. Group changes only reach processes started after the next login, hence 'relogin'."""
+    import grp
+    import pwd
+    try:
+        g = grp.getgrnam(name)
+    except KeyError:
+        return "no_group"
+    if g.gr_gid in os.getgroups():
+        return "member"
+    try:
+        me = pwd.getpwuid(os.getuid())
+    except KeyError:
+        return "missing"
+    return "relogin" if me.pw_name in g.gr_mem or me.pw_gid == g.gr_gid else "missing"
+
+
+def openrazer_access() -> dict | None:
+    """Why OpenRazer can't be used yet, or None when it's fine (or not installed).
+
+    OpenRazer only talks to users in its group: 'openrazer' on Arch and most distributions,
+    'plugdev' on older Debian/Ubuntu packages."""
+    if not tool_installed("openrazer"):
+        return None
+    import grp
+    group = None
+    for name in ("openrazer", "plugdev"):
+        try:
+            grp.getgrnam(name)
+            group = name
+            break
+        except KeyError:
+            continue
+    if group is None:
+        return None
+    status = group_status(group)
+    if status == "member":
+        return None
+    if status == "relogin":
+        return {"group": group, "status": status,
+                "message": f"You've been added to the '{group}' group, but your current login session doesn't "
+                           "have it yet. Log out and back in (or reboot) so OpenRazer can talk to your Razer mouse.",
+                "fix": "log out and back in"}
+    return {"group": group, "status": status,
+            "message": f"OpenRazer only works for users in the '{group}' group, and you're not in it. Add "
+                       "yourself, then log out and back in.",
+            "fix": f"sudo gpasswd -a $USER {group}   # then log out and back in"}
+
+
 def advice(mouse) -> dict:
     """What to tell the user about a mouse no hardware backend claimed.
 
     Returns {"vendor", "note", "tools": [{"tool", "installed", "command"}]}.
     """
     name, tool_keys, note = VENDORS.get(mouse.vendor, (f"vendor {mouse.vendor:04x}", (), ""))
+    access = openrazer_access() if "openrazer" in tool_keys else None
     tools = []
     for k in tool_keys:
         t = TOOLS[k]
         tools.append({"tool": t, "installed": tool_installed(k), "command": install_command(t)})
-    return {"vendor": name, "note": note, "tools": tools}
+    return {"vendor": name, "note": note, "tools": tools, "access": access}

@@ -79,6 +79,9 @@ def cmd_info(args):
                 extra = f"  [{p['min']}..{p['max']} step {p['step']}, up to {p['max_stages']} stages]"
             exp = " (experimental)" if c.experimental else ""
             print(f"  {c.key:<16} = {_fmt_value(cur.get(c.key, '?')):<30}{extra}{exp}")
+    access = (ctx.advice or {}).get("access") if not ctx.hardware else None
+    if access:
+        print(f"\n! {access['message']}\n  fix: {access['fix']}")
     print("\nRemappable inputs: " + ", ".join(code for code, _ in m.buttons))
     for n in ctx.notes:
         print(f"\nnote: {n}")

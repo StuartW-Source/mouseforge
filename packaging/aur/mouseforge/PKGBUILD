@@ -10,7 +10,7 @@ license=('GPL-3.0-or-later')
 depends=('python' 'python-pyqt6' 'qt6-svg' 'python-evdev' 'python-gobject' 'hicolor-icon-theme')
 makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
 optdepends=('libratbag: hardware settings for Logitech, ASUS ROG, Roccat, many SteelSeries and older Glorious mice'
-            'openrazer-daemon: hardware settings for Razer mice'
+            'openrazer-daemon: hardware settings for Razer mice (add your user to the openrazer group)'
             'rivalcfg: hardware settings for SteelSeries mice'
             'libnotify: notifications for profile switches and low battery'
             'xorg-xprop: per-app profiles on X11 desktops')

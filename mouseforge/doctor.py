@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import grp
 import os
 import shutil
 import subprocess
@@ -29,18 +28,17 @@ def _run(cmd) -> str:
         return ""
 
 
-def _in_group(name: str) -> bool:
-    try:
-        gid = grp.getgrnam(name).gr_gid
-    except KeyError:
-        return False
-    return gid in os.getgroups()
 
 
 def system_checks() -> list[Check]:
     out: list[Check] = []
-    if _in_group("input"):
+    status = vendors.group_status("input")
+    if status == "member":
         out.append(Check(OK, "Can read mouse input (input group)"))
+    elif status == "relogin":
+        out.append(Check(WARN, "Added to the 'input' group, but not since logging in",
+                         "Button remapping can't read the mouse until you log out and back in.",
+                         "log out and back in"))
     else:
         out.append(Check(FAIL, "Not in the 'input' group", "Button remapping can't read the mouse.",
                          "sudo usermod -aG input $USER   # then log out and back in"))
@@ -77,7 +75,12 @@ def system_checks() -> list[Check]:
             out.append(Check(WARN, "libratbag is installed but ratbagd isn't running",
                              "Mice supported by libratbag won't get hardware settings.",
                              "sudo systemctl enable --now ratbagd"))
-    if vendors.tool_installed("openrazer") and "org.razer" not in _run(
+    razer = vendors.openrazer_access()
+    if razer:
+        out.append(Check(WARN, "OpenRazer can't be used yet" if razer["status"] == "relogin"
+                         else f"Not in the '{razer['group']}' group (needed for OpenRazer)",
+                         razer["message"], razer["fix"]))
+    elif vendors.tool_installed("openrazer") and "org.razer" not in _run(
             ["busctl", "--user", "list", "--no-legend"]):
         out.append(Check(WARN, "OpenRazer is installed but its daemon isn't running", "",
                          "systemctl --user enable --now openrazer-daemon"))
@@ -105,7 +108,10 @@ def mouse_checks(mouse, ctx) -> list[Check]:
     else:
         adv = ctx.advice or vendors.advice(mouse)
         missing = [t for t in adv["tools"] if not t["installed"]]
-        if missing:
+        if adv.get("access"):
+            out.append(Check(WARN, f"{adv['vendor']} mouse: hardware settings blocked by group membership",
+                             adv["access"]["message"], adv["access"]["fix"]))
+        elif missing:
             t = missing[0]
             out.append(Check(WARN, f"{adv['vendor']} mouse: hardware settings need {t['tool'].name}",
                              f"{t['tool'].name} is {t['tool'].what}.", t["command"]))

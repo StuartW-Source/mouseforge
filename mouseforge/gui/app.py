@@ -446,10 +446,18 @@ class MainWindow(QMainWindow):
 
         for n in ctx.notes:
             self.banner_box.addWidget(_banner(n, "info"))
-        if ctx.advice:
+        razer_access = None
+        if ctx.mouse.vendor == 0x1532:   # Razer: OpenRazer needs the user in its group
+            from .. import vendors
+            razer_access = vendors.openrazer_access()
+            if razer_access:
+                self.banner_box.addWidget(self._group_banner(razer_access))
+        if ctx.advice and not razer_access:
             self.banner_box.addWidget(self._advice_banner(ctx.advice))
         if hw:
             for p in hw.problems():
+                if razer_access and p == razer_access["message"]:
+                    continue   # already explained by the group banner
                 self.banner_box.addWidget(_banner(f"<b>Hardware settings unavailable:</b> {p}", "error"))
 
         hw_caps = hw.capabilities() if hw else []
@@ -594,6 +602,33 @@ class MainWindow(QMainWindow):
         lay.addWidget(self._debug_box())
         self.tabs.addTab(page, QIcon.fromTheme("help-about"), "Device")
         self._fill_info(probe=False)
+
+    def _group_banner(self, access: dict) -> QWidget:
+        """Razer mouse, but OpenRazer can't be used by this login session yet."""
+        box = QFrame()
+        box.setObjectName("notice")
+        box.setStyleSheet(theme.notice_style(theme.current(), "warn"))
+        v = QVBoxLayout(box)
+        title = ("Log out and back in to use your Razer mouse's hardware settings"
+                 if access["status"] == "relogin" else
+                 f"Add yourself to the '{access['group']}' group to use your Razer mouse's hardware settings")
+        head = QLabel(f"<b>{html.escape(title)}</b><br>{html.escape(access['message'])} Pointer speed and button "
+                      "remapping work in the meantime.")
+        head.setWordWrap(True)
+        head.setTextFormat(Qt.TextFormat.RichText)
+        v.addWidget(head)
+        if access["status"] != "relogin":
+            cmd = f"sudo gpasswd -a $USER {access['group']}"
+            row = QHBoxLayout()
+            code = QLabel(f"<code>{html.escape(cmd)}</code>")
+            code.setTextFormat(Qt.TextFormat.RichText)
+            code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            row.addWidget(code, 1)
+            copy = QPushButton(QIcon.fromTheme("edit-copy"), "Copy")
+            copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(cmd))
+            row.addWidget(copy)
+            v.addLayout(row)
+        return box
 
     def _advice_banner(self, adv) -> QWidget:
         """No hardware driver claimed this mouse: say why, and how to get one if possible."""
