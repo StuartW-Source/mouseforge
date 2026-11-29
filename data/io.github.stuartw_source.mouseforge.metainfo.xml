@@ -35,6 +35,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.0.2" date="2026-11-29">
+      <description><p>Detects Logitech mice connected through a wireless receiver and fixes DPI changes through libratbag.</p></description>
+    </release>
     <release version="1.0.1" date="2026-11-29">
       <description><p>Warns when OpenRazer can't be used yet because of group membership.</p></description>
     </release>
