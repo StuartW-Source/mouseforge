@@ -1,0 +1,1361 @@
+"""MouseForge main window and tray icon."""
+
+from __future__ import annotations
+
+import html
+import os
+import shutil
+import subprocess
+import sys
+
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtGui import QAction, QActionGroup, QGuiApplication, QIcon
+from PyQt6.QtWidgets import (QApplication, QCheckBox, QListWidget, QStackedWidget, QComboBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog,
+                             QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+                             QSizePolicy, QSpinBox, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QToolButton,
+                             QVBoxLayout, QWidget)
+
+from .. import APP_NAME, __version__, devices, paths, profiles, settings
+from ..backends import BackendError, context_for
+from ..remap import actions
+from .action_dialog import ActionDialog
+from .automation import AutomationTab
+from .battery import BatteryMonitor, badge_icon, describe as describe_battery, level_color
+from . import theme
+from .nav import NavPages
+from .widgets import CapWidget, DpiStagesEditor, form_grid
+
+SERVICE = "mouseforge-remap.service"
+
+
+_ICON = None
+
+
+def app_icon() -> QIcon:
+    """The system 'mouseforge' theme icon, else the copy shipped inside the package."""
+    global _ICON
+    if _ICON is None:
+        _ICON = QIcon.fromTheme("mouseforge")
+        if _ICON.isNull():
+            _ICON = QIcon(os.path.join(os.path.dirname(__file__), "mouseforge.svg"))   # shipped with the package
+    return _ICON
+
+
+def _banner(text: str, kind: str = "warn") -> QLabel:
+    lab = QLabel(text)
+    lab.setWordWrap(True)
+    lab.setTextFormat(Qt.TextFormat.RichText)
+    lab.setStyleSheet(theme.notice_style(theme.current(), kind))
+    return lab
+
+
+def remap_service_state() -> str:
+    if not shutil.which("systemctl"):
+        return "unknown"
+    r = subprocess.run(["systemctl", "--user", "is-active", SERVICE], capture_output=True, text=True)
+    return r.stdout.strip() or "unknown"
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(app_icon())
+        self.resize(1060, 760)
+        self.setMinimumSize(860, 600)
+        self.mice = []
+        self.ctx = None
+        self.hw_widgets: dict[str, CapWidget] = {}
+        self.ptr_widgets: dict[str, CapWidget] = {}
+        self.dpi_editor: DpiStagesEditor | None = None
+        self.buttons_map: dict[str, dict] = {}
+        self.shift_map: dict[str, dict] = {}      # mappings used while a "shift layer" button is held
+        self.editing_shift = False
+        self.dirty = False
+        self._loading = False
+        self.tray = None
+        self.really_quit = False
+        self.automation: AutomationTab | None = None
+        self.battery = BatteryMonitor(self)
+        self.battery.updated.connect(self._battery_updated)
+        self._active_mtime = self._mtime(paths.ACTIVE_FILE)
+
+        central = QWidget()
+        self.setCentralWidget(central)
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # ---------------------------------------------------------------- sidebar
+        side = QFrame()
+        side.setObjectName("sidebar")
+        side.setFixedWidth(264)
+        sl = QVBoxLayout(side)
+        sl.setContentsMargins(16, 18, 16, 14)
+        sl.setSpacing(12)
+        brand = QHBoxLayout()
+        logo = QLabel()
+        logo.setPixmap(app_icon().pixmap(28, 28))
+        brand.addWidget(logo)
+        title = QLabel(APP_NAME)
+        title.setObjectName("brand")
+        brand.addWidget(title, 1)
+        rescan = QToolButton()
+        rescan.setObjectName("icon")
+        rescan.setIcon(QIcon.fromTheme("view-refresh"))
+        rescan.setToolTip("Rescan for mice")
+        rescan.clicked.connect(self.rescan)
+        brand.addWidget(rescan)
+        sl.addLayout(brand)
+
+        card = QFrame()
+        card.setObjectName("deviceCard")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(12, 10, 12, 12)
+        cl.setSpacing(4)
+        self.device_name = QLabel("")
+        self.device_name.setObjectName("deviceName")
+        self.device_name.setWordWrap(True)
+        cl.addWidget(self.device_name)
+        self.device_combo = QComboBox()
+        self.device_combo.setToolTip("Choose which mouse to configure")
+        self.device_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.device_combo.setMinimumContentsLength(10)
+        self.device_combo.currentIndexChanged.connect(self._device_changed)
+        self.device_combo.setVisible(False)
+        cl.addWidget(self.device_combo)
+        self.device_sub = QLabel()
+        self.device_sub.setObjectName("hint")
+        self.device_sub.setWordWrap(True)
+        cl.addWidget(self.device_sub)
+        pills = QHBoxLayout()
+        pills.setContentsMargins(0, 4, 0, 0)
+        self.battery_label = QLabel()
+        self.battery_label.setObjectName("pill")
+        self.battery_label.setToolTip("Mouse battery (refreshed every minute)")
+        self.battery_label.setVisible(False)
+        pills.addWidget(self.battery_label)
+        self.profile_pill = QLabel()
+        self.profile_pill.setObjectName("pill")
+        self.profile_pill.setToolTip("Active profile")
+        pills.addWidget(self.profile_pill)
+        pills.addStretch()
+        cl.addLayout(pills)
+        sl.addWidget(card)
+
+        self.nav = QListWidget()
+        self.nav.setObjectName("nav")
+        self.nav.setFrameShape(QFrame.Shape.NoFrame)
+        self.nav.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        sl.addWidget(self.nav, 1)
+
+        foot_box = QVBoxLayout()
+        foot_box.setSpacing(2)
+        sl.addLayout(foot_box)
+
+        def side_button(icon, text, tip, slot, checkable=False):
+            b = QToolButton()
+            b.setObjectName("flat")
+            b.setIcon(QIcon.fromTheme(icon))
+            b.setText(text)
+            b.setToolTip(tip)
+            b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+            b.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            b.setCheckable(checkable)
+            b.clicked.connect(slot)
+            foot_box.addWidget(b)
+            return b
+        side_button("measure", "Test mouse", "Measure the real polling rate and DPI, and check the "
+                    "switches for double clicks", self.show_tester)
+        side_button("dialog-ok-apply", "Setup check", "Check permissions, services and drivers, with fixes",
+                    self.show_doctor)
+        self.activity_btn = side_button("view-list-text", "Activity", "Show or hide the activity log",
+                                        lambda on: self.log.setVisible(on), checkable=True)
+        root.addWidget(side)
+
+        # ---------------------------------------------------------------- content
+        content = QFrame()
+        content.setObjectName("content")
+        ml = QVBoxLayout(content)
+        ml.setContentsMargins(28, 22, 28, 18)
+        ml.setSpacing(14)
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        tcol = QVBoxLayout()
+        tcol.setSpacing(2)
+        self.page_title = QLabel("")
+        self.page_title.setObjectName("pageTitle")
+        tcol.addWidget(self.page_title)
+        self.page_sub = QLabel("")
+        self.page_sub.setObjectName("muted")
+        tcol.addWidget(self.page_sub)
+        head.addLayout(tcol, 1)
+        self.profile_combo = QComboBox()
+        self.profile_combo.setMinimumWidth(200)
+        self.profile_combo.setToolTip("Profile: picking one applies it")
+        self.profile_combo.activated.connect(self._profile_selected)
+        head.addWidget(self.profile_combo, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.btn_save = QPushButton("Save")
+        self.btn_save.setToolTip("Store the current settings in the selected profile")
+        self.btn_save.clicked.connect(self.save_profile)
+        head.addWidget(self.btn_save, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.btn_more = QToolButton()
+        self.btn_more.setText("⋯")
+        self.btn_more.setToolTip("More profile actions")
+        self.btn_more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        more = QMenu(self.btn_more)
+        self.btn_saveas = more.addAction(QIcon.fromTheme("document-save-as"), "Save as new profile…",
+                                         self.save_profile_as)
+        self.act_dup = more.addAction(QIcon.fromTheme("edit-copy"), "Duplicate…", self.duplicate_profile)
+        self.btn_rename = more.addAction(QIcon.fromTheme("edit-rename"), "Rename…", self.rename_profile)
+        more.addSeparator()
+        self.act_export = more.addAction(QIcon.fromTheme("document-export"), "Export…", self.export_profile)
+        more.addAction(QIcon.fromTheme("document-import"), "Import…", self.import_profile)
+        more.addSeparator()
+        self.btn_delete = more.addAction(QIcon.fromTheme("edit-delete"), "Delete…", self.delete_profile)
+        self.btn_more.setMenu(more)
+        head.addWidget(self.btn_more, 0, Qt.AlignmentFlag.AlignVCenter)
+        ml.addLayout(head)
+
+        self.banner_box = QVBoxLayout()
+        self.banner_box.setSpacing(8)
+        ml.addLayout(self.banner_box)
+
+        self.stack = QStackedWidget()
+        self.stack.setObjectName("pages")
+        ml.addWidget(self.stack, 1)
+        self.tabs = NavPages(self.nav, self.stack, on_change=self._page_changed)
+
+        self.log = QPlainTextEdit()
+        self.log.setObjectName("activity")
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(500)
+        self.log.setPlaceholderText("Activity log")
+        self.log.setFixedHeight(140)
+        self.log.setVisible(False)
+        ml.addWidget(self.log)
+
+        # footer: debug readout + toast on the left, floating apply bar on the right
+        foot = QHBoxLayout()
+        foot.setSpacing(10)
+        self.debug_label = QLabel()
+        self.debug_label.setTextFormat(Qt.TextFormat.RichText)
+        self.debug_label.setObjectName("muted")
+        self.debug_label.setToolTip("Debug: the polling rate the mouse is really sending, measured from kernel "
+                                    "timestamps, compared with its setting. Turn off on the Device page.")
+        self.debug_label.setVisible(False)
+        foot.addWidget(self.debug_label)
+        self.toast = QLabel()
+        self.toast.setObjectName("toast")
+        self.toast.setTextFormat(Qt.TextFormat.RichText)
+        self.toast.setVisible(False)
+        foot.addWidget(self.toast)
+        self._toast_timer = QTimer(self)
+        self._toast_timer.setSingleShot(True)
+        self._toast_timer.timeout.connect(lambda: self.toast.setVisible(False))
+        foot.addStretch()
+        self.apply_bar = QFrame()
+        self.apply_bar.setObjectName("applyBar")
+        abl = QHBoxLayout(self.apply_bar)
+        abl.setContentsMargins(16, 8, 8, 8)
+        abl.setSpacing(8)
+        self.status = QLabel("Unapplied changes")
+        abl.addWidget(self.status)
+        self.btn_revert = QPushButton("Revert")
+        self.btn_revert.clicked.connect(self.load_current)
+        abl.addWidget(self.btn_revert)
+        self.btn_apply = QPushButton("Apply")
+        self.btn_apply.setObjectName("primary")
+        self.btn_apply.setDefault(True)
+        self.btn_apply.clicked.connect(self.apply)
+        abl.addWidget(self.btn_apply)
+        self.apply_bar.setVisible(False)
+        foot.addWidget(self.apply_bar)
+        ml.addLayout(foot)
+        root.addWidget(content, 1)
+
+        self._shown_active = None
+        self.hz_monitor = None
+        self._hz_logged = (None, None)
+        self.hz_timer = QTimer(self)
+        self.hz_timer.timeout.connect(self._update_debug_hz)
+        self._last_nodes = self._node_sig()
+        self.rescan()
+        self._last_sig = self._mice_sig(self.mice)
+        # Hotplug and profile switches made elsewhere (service, CLI, tray): react to file-system
+        # events instead of polling. The short delay batches the burst of events a plug-in makes.
+        self.hotplug = QTimer(self)
+        self.hotplug.setSingleShot(True)
+        self.hotplug.setInterval(400)
+        self.hotplug.timeout.connect(self._poll_hotplug)
+        from PyQt6.QtCore import QFileSystemWatcher
+        paths.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        self.fs_watch = QFileSystemWatcher([str(paths.CONFIG_DIR), "/dev/input"], self)
+        self.fs_watch.directoryChanged.connect(lambda _p: self.hotplug.start())
+        if len(self.fs_watch.directories()) < 2:   # no inotify: fall back to polling
+            self.hotplug.setSingleShot(False)
+            self.hotplug.setInterval(3000)
+            self.hotplug.start()
+
+    # ------------------------------------------------------------------ devices
+    @staticmethod
+    def _mice_sig(mice):
+        return tuple(sorted(m.group for m in mice))
+
+    @staticmethod
+    def _mtime(path):
+        try:
+            return path.stat().st_mtime
+        except OSError:
+            return 0.0
+
+    def _poll_active(self):
+        """The service may switch profiles (per-app rules, mouse button): follow it in the UI."""
+        mt = self._mtime(paths.ACTIVE_FILE)
+        if mt == self._active_mtime or not self.ctx:
+            return
+        self._active_mtime = mt
+        active = profiles.get_active(self.ctx.mouse.id)
+        if active != self._shown_active:
+            self.say(f"Active profile is now '{active}'")
+            self._refresh_profiles()
+            if not self.dirty and active:
+                self._show_profile(active)
+
+    @staticmethod
+    def _node_sig():
+        """Cheap fingerprint of connected input devices (two directory listings, no file reads)."""
+        try:
+            return tuple(sorted(os.listdir(devices.SYS_INPUT))) + tuple(sorted(os.listdir(devices.SYS_HIDRAW)))
+        except OSError:
+            return ()
+
+    def _poll_hotplug(self):
+        self._poll_active()
+        sig = self._node_sig()
+        if sig == self._last_nodes:
+            return
+        self._last_nodes = sig
+        if self._mice_sig(devices.detect()) != self._last_sig:
+            self.say("Mouse connected/disconnected - rescanning")
+            self.rescan()
+
+    def rescan(self):
+        cur = self.ctx.mouse.group if self.ctx else None
+        self.mice = devices.detect()
+        self._last_sig = self._mice_sig(self.mice)
+        self.device_combo.blockSignals(True)
+        self.device_combo.clear()
+        for m in self.mice:
+            self.device_combo.addItem(m.name, m.group)
+        idx = max(0, self.device_combo.findData(cur)) if cur else 0
+        if self.mice:
+            self.device_combo.setCurrentIndex(idx)
+        self.device_combo.blockSignals(False)
+        if self.mice:
+            self._device_changed(idx)
+        else:
+            self.ctx = None
+            self._clear_tabs()
+            self.profile_combo.clear()
+            self.profile_pill.setText("")
+            self.page_title.setText("")
+            self.page_sub.setText("")
+            self.device_sub.setText("Plug in a mouse, or press ⟳")
+            self.device_name.setText("No mouse detected")
+        for w in (self.profile_combo, self.btn_save, self.btn_more):
+            w.setEnabled(bool(self.mice))
+        self.battery.set_mice(self.mice)
+        if self.tray:
+            self.tray.rebuild()
+
+    def _device_changed(self, idx):
+        if idx < 0 or idx >= len(self.mice):
+            return
+        m = self.mice[idx]
+        self.ctx = context_for(m)
+        hw = self.ctx.hardware
+        self.device_name.setText(m.name)
+        self.device_combo.setVisible(len(self.mice) > 1)
+        driver = {"glorious-core2": "Glorious driver", "openrazer": "OpenRazer", "libratbag": "libratbag",
+                  "rivalcfg": "rivalcfg"}.get(hw.name, hw.name) if hw else "no hardware driver"
+        self.device_sub.setText(f"{m.id} · {m.bus_name} · {driver}")
+        self.device_sub.setToolTip(
+            f"Hardware: {hw.description if hw else 'not configurable'}\n"
+            f"Pointer: {self.ctx.pointer.description if self.ctx.pointer else 'unsupported desktop'}")
+        self._build_tabs()
+        self._refresh_profiles()
+        self.load_current()
+        self._battery_updated()
+        self._restart_debug_hz()
+
+    # ------------------------------------------------------------------ UI build
+    def _clear_tabs(self):
+        # hide right away: deleteLater() only runs once control returns to the event loop, and until
+        # then the old banners would still paint underneath the new ones. (Don't setParent(None):
+        # that hands ownership to Python, which frees the widget before the deferred delete runs.)
+        while self.tabs.count():
+            w = self.tabs.widget(0)
+            self.tabs.removeTab(0)
+            w.hide()
+            w.deleteLater()
+        while self.banner_box.count():
+            it = self.banner_box.takeAt(0)
+            if it.widget():
+                it.widget().hide()
+                it.widget().deleteLater()
+
+    def _scroll_page(self):
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setAlignment(Qt.AlignmentFlag.AlignTop)
+        sa = QScrollArea()
+        sa.setWidgetResizable(True)
+        sa.setFrameShape(QFrame.Shape.NoFrame)
+        sa.setWidget(page)
+        return sa, lay
+
+    def _add_caps(self, lay, caps, store):
+        g = form_grid(lay)
+        row = 0
+        for c in caps:
+            cw = CapWidget(c, self._mark_dirty)
+            store[c.key] = cw
+            label = QLabel(c.label + (" <span style='color:#f67400'>(experimental)</span>" if c.experimental else ""))
+            label.setTextFormat(Qt.TextFormat.RichText)
+            label.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
+            g.addWidget(label, row, 0, Qt.AlignmentFlag.AlignTop)
+            if c.kind == "float":   # sliders use the full width; everything else sits next to its label
+                g.addWidget(cw.w, row, 1)
+            else:
+                g.addWidget(cw.w, row, 1, Qt.AlignmentFlag.AlignLeft)
+            if c.help:
+                cw.w.setToolTip(c.help)
+                h = QLabel(c.help)
+                h.setWordWrap(True)
+                h.setStyleSheet("color: palette(placeholder-text); font-size: 9pt;")
+                g.addWidget(h, row + 1, 1)
+                row += 1
+            row += 1
+
+    def _build_tabs(self):
+        self._clear_tabs()
+        self.hw_widgets, self.ptr_widgets, self.dpi_editor = {}, {}, None
+        ctx = self.ctx
+        hw, ptr = ctx.hardware, ctx.pointer
+
+        for n in ctx.notes:
+            self.banner_box.addWidget(_banner(n, "info"))
+        if ctx.advice:
+            self.banner_box.addWidget(self._advice_banner(ctx.advice))
+        if hw:
+            for p in hw.problems():
+                self.banner_box.addWidget(_banner(f"<b>Hardware settings unavailable:</b> {p}", "error"))
+
+        hw_caps = hw.capabilities() if hw else []
+        perf = [c for c in hw_caps if c.group == "performance"]
+        light = [c for c in hw_caps if c.group == "lighting"]
+        adv = [c for c in hw_caps if c.group == "advanced"]
+
+        # Performance tab
+        page, lay = self._scroll_page()
+        if hw and hw.write_only:
+            note = QLabel("This mouse can't report its settings, so these are the last values MouseForge sent "
+                          "(factory defaults until you apply once).")
+            note.setObjectName("hint")
+            note.setWordWrap(True)
+            lay.addWidget(note)
+        if hw:
+            caps = {c.key: c for c in perf}
+            if "dpi_stages" in caps:
+                box = QGroupBox("DPI stages")
+                bl = QVBoxLayout(box)
+                self.dpi_editor = DpiStagesEditor(caps["dpi_stages"], caps.get("active_stage"))
+                self.dpi_editor.changed.connect(self._mark_dirty)
+                bl.addWidget(self.dpi_editor)
+                if caps["dpi_stages"].help:
+                    h = QLabel(caps["dpi_stages"].help)
+                    h.setStyleSheet("color: palette(placeholder-text); font-size: 9pt;")
+                    bl.addWidget(h)
+                lay.addWidget(box)
+            rest = [c for c in perf if c.key not in ("dpi_stages", "active_stage")]
+            if rest:
+                box = QGroupBox("Polling and response")
+                bl = QVBoxLayout(box)
+                self._add_caps(bl, rest, self.hw_widgets)
+                lay.addWidget(box)
+        else:
+            lay.addWidget(QLabel("This mouse has no hardware driver, so DPI and polling rate can't be changed on the "
+                                 "device.\nUse the Pointer tab to adjust sensitivity in software."))
+        self.tabs.addTab(page, QIcon.fromTheme("speedometer", QIcon.fromTheme("input-mouse")), "Performance")
+
+        # Lighting tab
+        if light:
+            page, lay = self._scroll_page()
+            box = QGroupBox("Lighting")
+            bl = QVBoxLayout(box)
+            self._add_caps(bl, light, self.hw_widgets)
+            lay.addWidget(box)
+            self.tabs.addTab(page, QIcon.fromTheme("color-management", QIcon.fromTheme("preferences-desktop-color")),
+                             "Lighting")
+
+        # Pointer tab
+        page, lay = self._scroll_page()
+        if ptr:
+            box = QGroupBox("Desktop pointer settings")
+            bl = QVBoxLayout(box)
+            self._add_caps(bl, ptr.capabilities(), self.ptr_widgets)
+            lay.addWidget(box)
+            tip = QLabel("Tip: effective sensitivity = hardware DPI × pointer speed. For consistent aim, pick your DPI "
+                         "on the Performance tab and use a <b>flat</b> profile with speed 0.")
+            tip.setWordWrap(True)
+            tip.setTextFormat(Qt.TextFormat.RichText)
+            tip.setObjectName("hint")
+            lay.addWidget(tip)
+        else:
+            lay.addWidget(QLabel("Pointer settings aren't supported on this desktop (KDE Plasma and GNOME are)."))
+        self.tabs.addTab(page, QIcon.fromTheme("transform-move"), "Pointer")
+
+        # Buttons tab
+        page, lay = self._scroll_page()
+        state = remap_service_state()
+        if state != "active":
+            lay.addWidget(_banner(
+                f"The remap service is <b>{state}</b>. Button remaps only work while it runs. "
+                f"<br>Start it with: <code>systemctl --user enable --now {SERVICE}</code>", "warn"))
+        layer_row = QHBoxLayout()
+        self.layer_normal = QPushButton("Normal")
+        self.layer_shift = QPushButton("While shift is held")
+        for b, shift in ((self.layer_normal, False), (self.layer_shift, True)):
+            b.setCheckable(True)
+            b.clicked.connect(lambda _=False, sh=shift: self._set_layer_view(sh))
+            layer_row.addWidget(b)
+        layer_row.addStretch()
+        lay.addLayout(layer_row)
+        self.layer_hint = QLabel()
+        self.layer_hint.setObjectName("hint")
+        self.layer_hint.setWordWrap(True)
+        lay.addWidget(self.layer_hint)
+        self.btn_table = QTableWidget(0, 3)
+        self.btn_table.setHorizontalHeaderLabels(["Input", "Action", ""])
+        self.btn_table.verticalHeader().setVisible(False)
+        self.btn_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.btn_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.btn_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.Fixed)
+        self.btn_table.horizontalHeader().resizeSection(2, 110)
+        self.btn_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.btn_table.setShowGrid(False)
+        self.btn_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.btn_table.verticalHeader().setDefaultSectionSize(46)
+        self.btn_table.setMinimumHeight(46 * 10)
+        self.btn_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.btn_table.cellDoubleClicked.connect(lambda r, _c: self._edit_button(r))
+        lay.addWidget(self.btn_table)
+        note = QLabel("Remaps are software-based (evdev/uinput), work with any mouse, and are saved with the profile. "
+                      "Buttons handled inside the mouse (like the DPI button) don't reach the computer and can't be "
+                      "remapped this way.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: palette(placeholder-text); font-size: 9pt;")
+        lay.addWidget(note)
+        self.tabs.addTab(page, QIcon.fromTheme("input-mouse"), "Buttons")
+
+        # Automation tab
+        self.automation = AutomationTab(self.ctx.mouse, state)
+        self.automation.changed.connect(self.say)
+        page, lay = self._scroll_page()
+        lay.addWidget(self.automation)
+        self.tabs.addTab(page, QIcon.fromTheme("system-run"), "Automation")
+
+        # Advanced tab
+        if adv:
+            page, lay = self._scroll_page()
+            box = QGroupBox("Advanced hardware settings")
+            bl = QVBoxLayout(box)
+            self._add_caps(bl, adv, self.hw_widgets)
+            lay.addWidget(box)
+            self.tabs.addTab(page, QIcon.fromTheme("configure"), "Advanced")
+
+        # Info tab
+        page, lay = self._scroll_page()
+        hwbox = QGroupBox("Hardware")
+        hl = QVBoxLayout(hwbox)
+        self.info_label = QLabel()
+        self.info_label.setTextFormat(Qt.TextFormat.RichText)
+        self.info_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.info_label.setWordWrap(True)
+        hl.addWidget(self.info_label)
+        refresh = QPushButton(QIcon.fromTheme("view-refresh"), "Query device")
+        refresh.setToolTip("Read firmware version and battery from the mouse")
+        refresh.clicked.connect(lambda: self._fill_info(probe=True))
+        hl.addWidget(refresh, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addWidget(hwbox)
+        lay.addWidget(self._battery_settings_box())
+        lay.addWidget(self._startup_box())
+        lay.addWidget(self._debug_box())
+        self.tabs.addTab(page, QIcon.fromTheme("help-about"), "Device")
+        self._fill_info(probe=False)
+
+    def _advice_banner(self, adv) -> QWidget:
+        """No hardware driver claimed this mouse: say why, and how to get one if possible."""
+        box = QFrame()
+        box.setStyleSheet("QFrame#adv { border: 1px solid #3daee9; background: rgba(61,174,233,0.10); "
+                          "border-radius: 6px; }")
+        box.setObjectName("adv")
+        v = QVBoxLayout(box)
+        missing = [t for t in adv["tools"] if not t["installed"]]
+        if missing:
+            t = missing[0]
+            head = (f"<b>{html.escape(adv['vendor'])} mouse: install {html.escape(t['tool'].name)} to change DPI, "
+                    f"polling rate{' and lighting' if t['tool'].key != 'libratbag' else ''} on the mouse.</b><br>"
+                    f"{html.escape(t['tool'].name)} is {html.escape(t['tool'].what)}. Pointer speed and button "
+                    "remapping already work.")
+            v.addWidget(QLabel(head, wordWrap=True))
+            row = QHBoxLayout()
+            cmd = QLabel(f"<code>{html.escape(t['command']).replace(chr(10), '<br>')}</code>")
+            cmd.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            row.addWidget(cmd, 1)
+            copy = QPushButton(QIcon.fromTheme("edit-copy"), "Copy")
+            copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(t["command"]))
+            row.addWidget(copy)
+            again = QPushButton(QIcon.fromTheme("view-refresh"), "I've installed it")
+            again.clicked.connect(self.rescan)
+            row.addWidget(again)
+            v.addLayout(row)
+        else:
+            if adv["tools"]:
+                text = (f"<b>{html.escape(adv['vendor'])} mouse: "
+                        f"{html.escape(' / '.join(t['tool'].name for t in adv['tools']))} is installed but doesn't "
+                        "support this model yet.</b> ")
+            else:
+                text = f"<b>{html.escape(adv['vendor'])} mouse: there's no Linux driver for its hardware settings.</b> "
+            text += html.escape(adv["note"] or "DPI and polling rate stay as set on the mouse.")
+            text += " Pointer speed, button remapping and profiles work normally."
+            v.addWidget(QLabel(text, wordWrap=True))
+        for lab in box.findChildren(QLabel):
+            lab.setTextFormat(Qt.TextFormat.RichText)
+        return box
+
+    def show_doctor(self):
+        from .. import doctor
+        from PyQt6.QtWidgets import QDialog, QDialogButtonBox, QTextBrowser
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            report = doctor.run_all()
+        finally:
+            QApplication.restoreOverrideCursor()
+        icon = {"ok": "<span style='color:#27ae60'>✓</span>", "warn": "<span style='color:#f67400'>!</span>",
+                "fail": "<span style='color:#da4453'>✗</span>", "info": "·"}
+        parts = []
+        for section, checks in report:
+            parts.append(f"<h3>{html.escape(section)}</h3><table cellspacing='4'>")
+            for c in checks:
+                extra = f"<br><span style='color:gray'>{html.escape(c.detail)}</span>" if c.detail else ""
+                if c.fix:
+                    extra += "<br>Fix: <code>" + html.escape(c.fix).replace("\n", "<br>") + "</code>"
+                parts.append(f"<tr><td valign='top'><b>{icon[c.status]}</b></td>"
+                             f"<td>{html.escape(c.title)}{extra}</td></tr>")
+            parts.append("</table>")
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Setup check")
+        dlg.resize(640, 520)
+        v = QVBoxLayout(dlg)
+        tb = QTextBrowser()
+        tb.setHtml("".join(parts))
+        v.addWidget(tb)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        bb.rejected.connect(dlg.reject)
+        v.addWidget(bb)
+        dlg.exec()
+
+    def _battery_settings_box(self):
+        cfg = settings.load()
+        b = cfg["battery"]
+        box = QGroupBox("Battery indicator (all wireless mice)")
+        f = QFormLayout(box)
+        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+        show = QCheckBox("Show the battery level on the tray icon")
+        show.setChecked(bool(b["show_in_tray"]))
+        notify = QCheckBox("Notify me when the battery is low")
+        notify.setChecked(bool(b["notify"]))
+        low = QSpinBox(); low.setRange(5, 50); low.setSuffix(" %"); low.setValue(int(b["low"]))
+        crit = QSpinBox(); crit.setRange(1, 30); crit.setSuffix(" %"); crit.setValue(int(b["critical"]))
+        interval = QSpinBox(); interval.setRange(15, 900); interval.setSuffix(" s"); interval.setValue(int(b["interval"]))
+        f.addRow(show)
+        f.addRow(notify)
+        f.addRow("Low warning at", low)
+        f.addRow("Critical warning at", crit)
+        f.addRow("Check every", interval)
+
+        def save(*_):
+            c = settings.load()
+            c["battery"].update({"show_in_tray": show.isChecked(), "notify": notify.isChecked(),
+                                 "low": low.value(), "critical": min(crit.value(), low.value()),
+                                 "interval": interval.value()})
+            settings.save(c)
+            self.battery.reconfigure()
+            self._battery_updated()
+        for w in (show, notify):
+            w.toggled.connect(save)
+        for w in (low, crit, interval):
+            w.setKeyboardTracking(False)
+            w.valueChanged.connect(save)
+        return box
+
+    # ------------------------------------------------------------------ debug readout
+    def _startup_box(self):
+        from .. import autostart
+        box = QGroupBox("Startup")
+        f = QVBoxLayout(box)
+        cb = QCheckBox("Start MouseForge in the tray when I log in")
+        cb.setChecked(autostart.is_enabled())
+        cb.setToolTip("Keeps the tray icon (quick profile switching, battery) available after every login")
+
+        def toggled(on):
+            autostart.enable() if on else autostart.disable()
+            self.say(f"Start at login {'on' if on else 'off'}")
+        cb.toggled.connect(toggled)
+        f.addWidget(cb)
+        return box
+
+    def _debug_box(self):
+        box = QGroupBox("Debug")
+        f = QVBoxLayout(box)
+        cb = QCheckBox("Show the live polling rate (Hz) and compare it with the setting")
+        cb.setChecked(bool(settings.load()["debug"].get("live_hz")))
+        hint = QLabel("Shows the rate the mouse really sends at the bottom of the window while you move it, and "
+                      "writes a line to the activity log when it changes. Use <b>Test mouse</b> for a full check, "
+                      "or <code>mouseforge debug hz</code> in a terminal.")
+        hint.setWordWrap(True)
+        hint.setTextFormat(Qt.TextFormat.RichText)
+        hint.setStyleSheet("color: palette(placeholder-text); font-size: 9pt;")
+
+        def toggled(on):
+            c = settings.load()
+            c["debug"]["live_hz"] = bool(on)
+            settings.save(c)
+            self.say(f"[debug] live polling-rate readout {'on' if on else 'off'}")
+            self._restart_debug_hz()
+        cb.toggled.connect(toggled)
+        f.addWidget(cb)
+        f.addWidget(hint)
+        return box
+
+    def _restart_debug_hz(self):
+        from ..hzmeter import HzMonitor
+        if self.hz_monitor:
+            self.hz_monitor.stop()
+            self.hz_monitor = None
+        self.hz_timer.stop()
+        on = bool(settings.load()["debug"].get("live_hz")) and self.ctx is not None and self.isVisible()
+        self.debug_label.setVisible(on)
+        if not on:
+            return
+        self.hz_monitor = HzMonitor(self.ctx.mouse)
+        self._hz_logged = (None, None)
+        if not self.hz_monitor.start():
+            self.debug_label.setText("<span style='color:#da4453'>⏱ can't read the mouse ("
+                                     + html.escape("; ".join(self.hz_monitor.errors) or "no input nodes") + ")</span>")
+            self.hz_monitor = None
+            return
+        self.debug_label.setText("⏱ move the mouse…")
+        self.hz_timer.start(250)
+
+    def _update_debug_hz(self):
+        from ..hzmeter import expected_rate, verdict
+        if not self.hz_monitor or not self.ctx:
+            return
+        snap = self.hz_monitor.snapshot()
+        expected, note = expected_rate(self.ctx)
+        if snap["hz"] is None:
+            return
+        kind, msg = verdict(snap["peak"], expected)
+        color = {"ok": "#27ae60", "low": "#da4453", "high": "#f67400"}.get(kind)
+        text = f"⏱ <b>{snap['hz']:,.0f} Hz</b> (peak {snap['peak']:,.0f})"
+        if expected:
+            mark = {"ok": "✓", "low": "✗", "high": "!"}.get(kind, "")
+            text += f" · set {expected:,} Hz <span style='color:{color}'>{mark}</span>"
+        if self.hz_monitor.via == "twin":
+            text += " <small>(via MouseForge remap)</small>"
+        elif self.hz_monitor.via == "remapper":
+            text += " <small>(via another remapper)</small>"
+        self.debug_label.setText(text)
+        self.debug_label.setToolTip(f"{msg}\nExpected: {note}" +
+                                    (f"\n\n{self.hz_monitor.note}" if self.hz_monitor.via != "direct" else ""))
+        # log when the measured peak settles somewhere new, or the verdict changes
+        last_peak, last_kind = self._hz_logged
+        if last_peak is None or abs(snap["peak"] - last_peak) / last_peak > 0.02 or kind != last_kind:
+            self._hz_logged = (snap["peak"], kind)
+            self.say(f"[debug] polling {snap['hz']:,.0f} Hz, peak {snap['peak']:,.0f} Hz"
+                     + (f"; expected {expected} Hz ({note}): {msg}" if expected else ""))
+
+    def changeEvent(self, e):
+        from PyQt6.QtCore import QEvent
+        if e.type() == QEvent.Type.ApplicationPaletteChange and not getattr(self, "_retheming", False):
+            app = QApplication.instance()
+            fresh = theme.colors_from(app.palette())
+            if (fresh.dark, fresh.accent) != (theme.current().dark, theme.current().accent):
+                self._retheming = True
+                try:
+                    theme.apply(app)
+                    if self.ctx:
+                        self._device_changed(self.device_combo.currentIndex())   # rebuild notices in new colours
+                finally:
+                    self._retheming = False
+        super().changeEvent(e)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if self.ctx and settings.load()["debug"].get("live_hz") and not self.hz_monitor:
+            self._restart_debug_hz()
+
+    def hideEvent(self, e):   # don't keep reading the mouse while the window is in the tray
+        super().hideEvent(e)
+        if self.hz_monitor:
+            self.hz_monitor.stop()
+            self.hz_monitor = None
+            self.hz_timer.stop()
+
+    def _battery_updated(self):
+        b = self.battery.levels.get(self.ctx.mouse.group) if self.ctx else None
+        cfg = self.battery.cfg
+        if b:
+            col = level_color(b.get("percent"), int(cfg["low"]), int(cfg["critical"])).name()
+            icon = "⚡" if b.get("charging") else "🔋"
+            short = f"{b['percent']}%" if b.get("percent") is not None else describe_battery(b)
+            self.battery_label.setText(f"{icon} <b style='color:{col}'>{short}</b>")
+            self.battery_label.setToolTip(f"Battery: {describe_battery(b)} (refreshed every minute)")
+            self.battery_label.setVisible(True)
+        else:
+            self.battery_label.setVisible(False)
+        if self.tray:
+            self.tray.update_battery()
+            self.tray.rebuild()
+
+    def _fill_info(self, probe: bool):
+        m = self.ctx.mouse
+        rows = [("Name", m.name), ("USB ID", m.id), ("Bus", m.bus_name), ("Serial / uniq", m.uniq or "-"),
+                ("Event nodes", ", ".join(f"{e.sysname}{' (pointer)' if e.is_pointer else ''}" for e in m.events)),
+                ("hidraw nodes", ", ".join(h["sysname"] for h in m.hidraws) or "-"),
+                ("Hardware backend", self.ctx.hardware.description if self.ctx.hardware else "none"),
+                ("Pointer backend", self.ctx.pointer.description if self.ctx.pointer else "none"),
+                ("Remap service", remap_service_state())]
+        if probe and self.ctx.hardware:
+            QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+            try:
+                rows += list(self.ctx.hardware.info().items())
+            finally:
+                QApplication.restoreOverrideCursor()
+        table = "<table cellspacing='6'>" + "".join(
+            f"<tr><td><b>{html.escape(str(k))}</b></td><td>{html.escape(str(v))}</td></tr>" for k, v in rows) + "</table>"
+        self.info_label.setText(table)
+
+    # ------------------------------------------------------------------ buttons
+    def _has_layer_button(self) -> bool:
+        return any(a.get("type") == "layer" for a in self.buttons_map.values())
+
+    def _set_layer_view(self, shift: bool):
+        self.editing_shift = shift and self._has_layer_button()
+        self._fill_buttons()
+
+    def _fill_buttons(self):
+        has_layer = self._has_layer_button()
+        if not has_layer:
+            self.editing_shift = False
+        self.layer_normal.setChecked(not self.editing_shift)
+        self.layer_shift.setChecked(self.editing_shift)
+        self.layer_shift.setEnabled(has_layer)
+        self.layer_hint.setText("Showing what each input does while the shift button is held; "
+                                "\"Default\" means its normal mapping." if self.editing_shift else
+                                ("" if has_layer else "Tip: set a button to \"Shift layer (hold)\" to get a "
+                                 "second set of mappings."))
+        current = self.shift_map if self.editing_shift else self.buttons_map
+        inputs = self.ctx.mouse.buttons
+        self.btn_table.setRowCount(len(inputs))
+        for r, (code, label) in enumerate(inputs):
+            it = QTableWidgetItem(label)
+            it.setData(Qt.ItemDataRole.UserRole, code)
+            it.setToolTip(code)
+            self.btn_table.setItem(r, 0, it)
+            is_shift_button = self.buttons_map.get(code, {}).get("type") == "layer"
+            if self.editing_shift and is_shift_button:
+                ai = QTableWidgetItem("(this is the shift button)")
+                ai.setForeground(self.palette().placeholderText())
+            else:
+                action = current.get(code)
+                ai = QTableWidgetItem(actions.describe(action))
+                if action:
+                    f = ai.font()
+                    f.setBold(True)
+                    ai.setFont(f)
+            self.btn_table.setItem(r, 1, ai)
+            b = QPushButton("Change")
+            b.setObjectName("small")
+            b.setEnabled(not (self.editing_shift and is_shift_button))
+            b.clicked.connect(lambda _=False, row=r: self._edit_button(row))
+            self.btn_table.setCellWidget(r, 2, b)
+
+    def _edit_button(self, row):
+        if not self.ctx:   # no mouse connected
+            return
+        code = self.btn_table.item(row, 0).data(Qt.ItemDataRole.UserRole)
+        label = self.btn_table.item(row, 0).text()
+        if code == "BTN_LEFT":
+            if QMessageBox.question(self, APP_NAME, "Remapping the left button can make the mouse hard to use. "
+                                    "Continue?") != QMessageBox.StandardButton.Yes:
+                return
+        stages = len(self.dpi_editor.get()) if self.dpi_editor else 0
+        target = self.shift_map if self.editing_shift else self.buttons_map
+        title = f"{label} (while shift is held)" if self.editing_shift else label
+        dlg = ActionDialog(self, title, target.get(code), profiles.list_profiles(self.ctx.mouse.id), stages,
+                           in_layer=self.editing_shift)
+        if dlg.exec() and dlg.result_action is not None:
+            a = dlg.result_action
+            if a["type"] == "default":
+                target.pop(code, None)
+            else:
+                target[code] = a
+            self._fill_buttons()
+            self._mark_dirty()
+
+    # ------------------------------------------------------------------ state
+    def _mark_dirty(self, *_):
+        if self._loading:
+            return
+        self.dirty = True
+        self.status.setText("Unapplied changes")
+        self.apply_bar.setVisible(True)
+
+    def _set_clean(self, text=""):
+        self.dirty = False
+        self.apply_bar.setVisible(False)
+        if text:
+            self.show_toast(text)
+
+    def show_toast(self, text: str, ms: int = 3500):
+        self.toast.setText(text)
+        self.toast.setVisible(True)
+        self._toast_timer.start(ms)
+
+    def _page_changed(self, row):
+        self.page_title.setText(self.tabs.tabText(row))
+        subs = {"Performance": "Settings stored on the mouse itself",
+                "Lighting": "Effects, colours and brightness",
+                "Pointer": "How the desktop moves the pointer",
+                "Buttons": "What every button and wheel direction does",
+                "Automation": "Switch profiles automatically per app",
+                "Advanced": "Fine-tuning stored on the mouse",
+                "Device": "Hardware details, battery and debugging"}
+        self.page_sub.setText(subs.get(self.tabs.tabText(row), ""))
+
+    def collect(self) -> dict:
+        hw = {k: w.get() for k, w in self.hw_widgets.items()}
+        if self.dpi_editor:
+            hw["dpi_stages"] = self.dpi_editor.get()
+            if self.dpi_editor.active_cap:
+                hw["active_stage"] = self.dpi_editor.active()
+        ptr = {k: w.get() for k, w in self.ptr_widgets.items()}
+        shift = dict(self.shift_map) if self._has_layer_button() else {}
+        return {"hardware": hw, "pointer": ptr, "buttons": dict(self.buttons_map), "buttons_shift": shift}
+
+    def show_values(self, values: dict):
+        self._loading = True
+        try:
+            hw = values.get("hardware", {})
+            for k, w in self.hw_widgets.items():
+                if k in hw:
+                    w.set(hw[k])
+            if self.dpi_editor:
+                self.dpi_editor.set(hw.get("dpi_stages"), hw.get("active_stage", 1))
+            ptr = values.get("pointer", {})
+            for k, w in self.ptr_widgets.items():
+                if k in ptr:
+                    w.set(ptr[k])
+            self.buttons_map = dict(values.get("buttons", {}))
+            self.shift_map = dict(values.get("buttons_shift", {}))
+            self._fill_buttons()
+        finally:
+            self._loading = False
+
+    def load_current(self):
+        if not self.ctx:   # no mouse connected
+            return
+        if not self.ctx:
+            return
+        cur = self.ctx.read()
+        active = profiles.get_active(self.ctx.mouse.id)
+        data = profiles.load(self.ctx.mouse.id, active) if active else None
+        cur["buttons"] = (data or {}).get("buttons", {})
+        cur["buttons_shift"] = (data or {}).get("buttons_shift", {})
+        self.show_values(cur)
+        self._set_clean()
+
+    def say(self, text):
+        self.log.appendPlainText(text)
+
+    # ------------------------------------------------------------------ apply
+    def _apply_device(self, vals) -> bool:
+        """Send hardware + pointer values to the mouse/desktop. Returns False (after telling the user) on error."""
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for line in self.ctx.apply(vals):
+                self.say(line)
+        except (BackendError, OSError, ValueError) as e:
+            QApplication.restoreOverrideCursor()
+            self.say(f"ERROR: {e}")
+            QMessageBox.warning(self, APP_NAME, f"Could not apply settings:\n\n{e}")
+            return False
+        finally:
+            if QApplication.overrideCursor():
+                QApplication.restoreOverrideCursor()
+        return True
+
+    def apply(self):
+        if not self.ctx:
+            return
+        vals = self.collect()
+        if not self._apply_device(vals):
+            return
+        # Button remaps live in the active profile; keep it in sync (create "Default" if needed)
+        dev = self.ctx.mouse.id
+        active = profiles.get_active(dev)
+        old_data = (profiles.load(dev, active) or {}) if active else {}
+        old = (old_data.get("buttons", {}), old_data.get("buttons_shift", {}))
+        if (vals["buttons"], vals["buttons_shift"]) != old:
+            if not active:
+                active = "Default"
+                profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=vals["hardware"],
+                              pointer=vals["pointer"], buttons=vals["buttons"], buttons_shift=vals["buttons_shift"])
+                profiles.set_active(dev, active)
+                self.say(f"Created profile '{active}' to hold the button mappings")
+                self._refresh_profiles()
+            else:
+                data = profiles.load(dev, active)
+                profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=data.get("hardware"),
+                              pointer=data.get("pointer"), buttons=vals["buttons"],
+                              buttons_shift=vals["buttons_shift"])
+                self.say(f"Button mappings saved to profile '{active}'")
+        self._set_clean("<span style='color:#27ae60'>✓ Applied</span>")
+
+    # ------------------------------------------------------------------ profiles
+    def _show_profile(self, name):
+        data = profiles.load(self.ctx.mouse.id, name) or {}
+        cur = self.ctx.read()
+        for role in ("hardware", "pointer"):
+            cur[role].update(data.get(role, {}))
+        cur["buttons"] = data.get("buttons", {})
+        cur["buttons_shift"] = data.get("buttons_shift", {})
+        self.show_values(cur)
+        self._set_clean(f"Profile '{name}'")
+
+    def _refresh_profiles(self):
+        if not self.ctx:   # no mouse connected
+            return
+        dev = self.ctx.mouse.id
+        names = profiles.list_profiles(dev)
+        active = profiles.get_active(dev)
+        self._shown_active = active
+        self._active_mtime = self._mtime(paths.ACTIVE_FILE)
+        if self.automation:
+            self.automation.refresh()
+        self.profile_combo.blockSignals(True)
+        self.profile_combo.clear()
+        if not names:
+            self.profile_combo.addItem("No profiles yet", None)
+        for n in names:
+            self.profile_combo.addItem(("★ " if active and n.lower() == active.lower() else "") + n, n)
+        if active:
+            i = self.profile_combo.findData(active)
+            if i >= 0:
+                self.profile_combo.setCurrentIndex(i)
+        self.profile_combo.blockSignals(False)
+        has = bool(names)
+        for b in (self.btn_save, self.btn_rename, self.btn_delete, self.act_dup, self.act_export):
+            b.setEnabled(has)
+        self.profile_pill.setText(f"● {active}" if active else "No profile")
+        if self.tray:
+            self.tray.rebuild()
+
+    def _profile_selected(self, _idx):
+        if not self.ctx:   # no mouse connected
+            return
+        name = self.profile_combo.currentData()
+        if name:
+            self.switch_profile(self.ctx, name)
+
+    def switch_profile(self, ctx, name):
+        if self.dirty and ctx is self.ctx:
+            r = QMessageBox.question(self, APP_NAME, "Discard unapplied changes and switch profile?")
+            if r != QMessageBox.StandardButton.Yes:
+                self._refresh_profiles()
+                return
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            for line in profiles.apply(ctx, name, notify=not self.isVisible()):
+                self.say(line)
+        except (BackendError, KeyError, OSError, ValueError) as e:
+            self.say(f"ERROR: {e}")
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, APP_NAME, f"Could not apply profile:\n\n{e}")
+            return
+        finally:
+            if QApplication.overrideCursor():
+                QApplication.restoreOverrideCursor()
+        if self.ctx and ctx.mouse.group == self.ctx.mouse.group:
+            self._show_profile(name)
+            self._set_clean(f"<span style='color:#27ae60'>✓ Profile '{name}' applied</span>")
+            self._refresh_profiles()
+        elif self.tray:
+            self.tray.rebuild()
+
+    def save_profile(self):
+        if not self.ctx:   # no mouse connected
+            return
+        name = self.profile_combo.currentData()
+        if not name:
+            return self.save_profile_as()
+        self._save(name)
+
+    def save_profile_as(self):
+        if not self.ctx:   # no mouse connected
+            return
+        name, ok = QInputDialog.getText(self, "Save profile", "Profile name:")
+        if ok and name.strip():
+            name = name.strip()
+            if name.lower() in (n.lower() for n in profiles.list_profiles(self.ctx.mouse.id)):
+                if QMessageBox.question(self, APP_NAME, f"Overwrite '{name}'?") != QMessageBox.StandardButton.Yes:
+                    return
+            self._save(name)
+
+    def _save(self, name):
+        if not self.ctx:   # no mouse connected
+            return
+        vals = self.collect()
+        hw = self.ctx.hardware.clean(vals["hardware"]) if self.ctx.hardware else {}
+        ptr = self.ctx.pointer.clean(vals["pointer"]) if self.ctx.pointer else {}
+        p = profiles.save(self.ctx.mouse.id, name, device_name=self.ctx.mouse.name, hardware=hw, pointer=ptr,
+                          buttons=vals["buttons"], buttons_shift=vals["buttons_shift"])
+        self.say(f"Saved profile '{name}' -> {p}")
+        profiles.set_active(self.ctx.mouse.id, name)   # buttons are already in this profile
+        if self.dirty and not self._apply_device(vals):
+            self._refresh_profiles()
+            return
+        self._set_clean(f"<span style='color:#27ae60'>✓ Saved '{html.escape(name)}'</span>")
+        self._refresh_profiles()
+
+    def rename_profile(self):
+        if not self.ctx:   # no mouse connected
+            return
+        old = self.profile_combo.currentData()
+        if not old:
+            return
+        new, ok = QInputDialog.getText(self, "Rename profile", "New name:", text=old)
+        if ok and new.strip() and new.strip() != old:
+            try:
+                profiles.rename(self.ctx.mouse.id, old, new.strip())
+            except (KeyError, ValueError) as e:
+                QMessageBox.warning(self, APP_NAME, f"Could not rename:\n\n{e}")
+                return
+            self._refresh_profiles()
+
+    def duplicate_profile(self):
+        if not self.ctx:   # no mouse connected
+            return
+        name = self.profile_combo.currentData()
+        if not name:
+            return
+        new, ok = QInputDialog.getText(self, "Duplicate profile", "Name for the copy:", text=f"{name} copy")
+        if ok and new.strip():
+            final = profiles.duplicate(self.ctx.mouse.id, name, new.strip())
+            self.say(f"Duplicated '{name}' as '{final}'")
+            self._refresh_profiles()
+
+    def export_profile(self):
+        if not self.ctx:   # no mouse connected
+            return
+        from PyQt6.QtWidgets import QFileDialog
+        name = self.profile_combo.currentData()
+        if not name:
+            return
+        default = os.path.join(os.path.expanduser("~"), f"{profiles.slugify(name)}.mouseforge.json")
+        path, _ = QFileDialog.getSaveFileName(self, "Export profile", default, "MouseForge profile (*.json)")
+        if path:
+            out = profiles.export_profile(self.ctx.mouse.id, name, path)
+            self.say(f"Exported '{name}' to {out}")
+
+    def import_profile(self):
+        if not self.ctx:   # no mouse connected
+            return
+        from PyQt6.QtWidgets import QFileDialog
+        path, _ = QFileDialog.getOpenFileName(self, "Import profile", os.path.expanduser("~"),
+                                              "MouseForge profile (*.json);;All files (*)")
+        if not path:
+            return
+        try:
+            final, notes = profiles.import_profile(self.ctx.mouse.id, path, device_name=self.ctx.mouse.name)
+        except (ValueError, OSError) as e:
+            QMessageBox.warning(self, APP_NAME, f"Could not import:\n\n{e}")
+            return
+        self.say(f"Imported '{final}'" + "".join(f"\n  note: {n}" for n in notes))
+        self._refresh_profiles()
+        if QMessageBox.question(self, APP_NAME, f"Imported '{final}'.\n\nSwitch to it now?") == \
+                QMessageBox.StandardButton.Yes:
+            self.switch_profile(self.ctx, final)
+
+    def show_tester(self):
+        if not self.ctx:
+            return
+        from .tester import MouseTester
+        from ..hzmeter import expected_rate
+        expected = None
+        if self.dpi_editor:
+            stages = self.dpi_editor.get()
+            idx = self.dpi_editor.active() - 1
+            if 0 <= idx < len(stages):
+                expected = stages[idx]["dpi"]
+        hz, note = expected_rate(self.ctx)
+        if self.hz_monitor:   # one reader at a time is plenty
+            self.hz_monitor.stop()
+            self.hz_monitor = None
+            self.hz_timer.stop()
+        self._tester = MouseTester(self, self.ctx.mouse, expected, hz, note)   # keep a reference while it's open
+        self._tester.finished.connect(lambda _r: self._restart_debug_hz())
+        self._tester.show()
+
+    def delete_profile(self):
+        if not self.ctx:   # no mouse connected
+            return
+        name = self.profile_combo.currentData()
+        if name and QMessageBox.question(self, APP_NAME, f"Delete profile '{name}'?") == QMessageBox.StandardButton.Yes:
+            profiles.delete(self.ctx.mouse.id, name)
+            self.say(f"Deleted profile '{name}'")
+            self._refresh_profiles()
+
+    # ------------------------------------------------------------------ window
+    def closeEvent(self, e):
+        if self.tray and self.tray.isVisible() and not self.really_quit:
+            e.ignore()
+            self.hide()
+            self.tray.showMessage(APP_NAME, "Still running in the tray for quick profile switching.",
+                                  app_icon(), 2500)
+        else:
+            e.accept()
+
+
+class Tray(QSystemTrayIcon):
+    def __init__(self, win: MainWindow):
+        super().__init__(app_icon(), win)
+        self.win = win
+        self.setToolTip(APP_NAME)
+        win.battery.alert.connect(self._alert)
+        self.menu = QMenu()
+        self.setContextMenu(self.menu)
+        self.activated.connect(self._activated)
+        self.rebuild()
+
+    def _activated(self, reason):
+        if reason == QSystemTrayIcon.ActivationReason.Trigger:
+            self.toggle_window()
+        elif reason == QSystemTrayIcon.ActivationReason.MiddleClick:
+            self.cycle()
+
+    def toggle_window(self):
+        if self.win.isVisible():
+            self.win.hide()
+        else:
+            self.win.show()
+            self.win.raise_()
+            self.win.activateWindow()
+
+    def cycle(self):
+        if not self.win.mice:
+            return
+        m = self.win.mice[0]
+        name = profiles.neighbour(m.id, 1)
+        if name:
+            ctx = self.win.ctx if self.win.ctx and self.win.ctx.mouse.group == m.group else context_for(m)
+            self.win.switch_profile(ctx, name)
+
+    def _alert(self, title, body, critical):
+        icon = QSystemTrayIcon.MessageIcon.Critical if critical else QSystemTrayIcon.MessageIcon.Warning
+        self.showMessage(title, body, icon, 10000 if critical else 6000)
+
+    def update_battery(self):
+        mon = self.win.battery
+        cfg = mon.cfg
+        b = mon.primary()
+        if cfg.get("show_in_tray", True) and b:
+            self.setIcon(badge_icon(app_icon(), b, int(cfg["low"]), int(cfg["critical"])))
+        else:
+            self.setIcon(app_icon())
+        self._update_tooltip()
+
+    def _update_tooltip(self):
+        tips = [APP_NAME]
+        for m in self.win.mice:
+            line = f"{m.name}\n   profile: {profiles.get_active(m.id) or 'none'}"
+            b = self.win.battery.levels.get(m.group)
+            if b:
+                line += f" · battery: {describe_battery(b)}"
+            tips.append(line)
+        self.setToolTip("\n".join(tips))
+
+    def rebuild(self):
+        state = tuple((m.group, tuple(profiles.list_profiles(m.id)), profiles.get_active(m.id),
+                       describe_battery(self.win.battery.levels.get(m.group))) for m in self.win.mice)
+        if state == getattr(self, "_menu_state", None):
+            self._update_tooltip()
+            return
+        self._menu_state = state
+        self.menu.clear()
+        for m in self.win.mice:
+            names = profiles.list_profiles(m.id)
+            active = profiles.get_active(m.id)
+            b = self.win.battery.levels.get(m.group)
+            hdr = self.menu.addAction(m.name + (f"  —  🔋 {describe_battery(b)}" if b else ""))
+            hdr.setEnabled(False)
+            if not names:
+                a = self.menu.addAction("   (no profiles saved)")
+                a.setEnabled(False)
+            grp = QActionGroup(self.menu)
+            for n in names:
+                a = QAction(n, self.menu, checkable=True)
+                a.setChecked(bool(active) and n.lower() == active.lower())
+                a.triggered.connect(lambda _=False, mm=m, nn=n: self._switch(mm, nn))
+                grp.addAction(a)
+                self.menu.addAction(a)
+            self.menu.addSeparator()
+        nxt = self.menu.addAction(QIcon.fromTheme("go-next"), "Next profile (middle-click)")
+        nxt.triggered.connect(self.cycle)
+        self.menu.addAction(QIcon.fromTheme("configure"), f"Open {APP_NAME}", self.win.show)
+        self.menu.addSeparator()
+        self.menu.addAction(QIcon.fromTheme("application-exit"), "Quit", self._quit)
+        self._update_tooltip()
+
+    def _switch(self, mouse, name):
+        ctx = self.win.ctx if self.win.ctx and self.win.ctx.mouse.group == mouse.group else context_for(mouse)
+        self.win.switch_profile(ctx, name)
+
+    def _quit(self):
+        self.win.really_quit = True
+        QApplication.quit()
+
+
+def run(start_hidden: bool = False) -> int:
+    app = QApplication.instance() or QApplication(sys.argv)
+    app.setApplicationName(APP_NAME)
+    app.setApplicationVersion(__version__)
+    app.setDesktopFileName("mouseforge")
+    app.setWindowIcon(app_icon())
+    if start_hidden:   # login autostart: desktops that don't keep pointer settings get them back
+        import threading
+        from ..remap.daemon import restore_session_settings
+        threading.Thread(target=restore_session_settings, daemon=True).start()
+    theme.apply(app)
+    win = MainWindow()
+    if QSystemTrayIcon.isSystemTrayAvailable():
+        win.tray = Tray(win)
+        win.tray.show()
+        app.setQuitOnLastWindowClosed(False)
+    if not (start_hidden and win.tray):
+        win.show()
+    return app.exec()

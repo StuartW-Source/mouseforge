@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mouseforge"
+dynamic = ["version"]
+description = "Configure any mouse on Linux: DPI, polling rate, lighting, sensitivity, button remapping, macros and per-app profiles"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+authors = [{ name = "StuartW-Source" }]
+requires-python = ">=3.10"
+dependencies = ["PyQt6", "evdev", "PyGObject"]
+keywords = ["mouse", "dpi", "polling-rate", "remap", "macro", "razer", "logitech", "steelseries", "glorious"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: X11 Applications :: Qt",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: System :: Hardware",
+]
+
+[project.urls]
+Homepage = "https://github.com/StuartW-Source/mouseforge"
+Issues = "https://github.com/StuartW-Source/mouseforge/issues"
+
+[project.scripts]
+mouseforge = "mouseforge.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "mouseforge.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["mouseforge*"]
+
+[tool.setuptools.package-data]
+"mouseforge.gui" = ["*.svg"]

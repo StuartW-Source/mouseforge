@@ -1,0 +1,93 @@
+"""Main window with a simulated Razer (fake OpenRazer daemon) and an unsupported Zowie beside the real mice."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from _common import ROOT, Checker, isolate
+
+cfg, _st = isolate()
+real_cfg = os.path.expanduser("~/.config/mouseforge")
+if os.path.isdir(real_cfg):   # start from a copy of the real profiles so the real mouse looks normal
+    shutil.copytree(real_cfg, cfg + "/mouseforge")
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+log = tempfile.mktemp(prefix="mf-razer-calls-")
+open(log, "w").close()
+fake = subprocess.Popen([sys.executable, str(ROOT / "tools/fake_openrazer.py"), log],
+                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+if fake.stdout.readline().strip() != "ready":
+    raise SystemExit("fake OpenRazer daemon didn't start (is a real one running?)")
+
+from PyQt6.QtCore import QTimer  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QDialog  # noqa: E402
+
+app = QApplication(sys.argv)
+from mouseforge import devices  # noqa: E402
+
+real = devices.detect
+extra = [devices.Mouse(vendor=0x1532, product=0x0084, name="Razer DeathAdder V2", bus=3, group="fake-razer"),
+         devices.Mouse(vendor=0x1AF3, product=0x0001, name="ZOWIE EC2", bus=3, group="fake-zowie")]
+devices.detect = lambda include_keyboards=False: real() + extra
+from mouseforge.gui import app as A  # noqa: E402
+from mouseforge.gui import theme  # noqa: E402
+
+theme.apply(app)
+check = Checker()
+
+
+def pump(sec=0.5):
+    end = time.time() + sec
+    while time.time() < end:
+        app.processEvents()
+        time.sleep(0.02)
+
+
+try:
+    w = A.MainWindow()
+    w.resize(1060, 780)
+    w.show()
+    pump(1.5)
+    tabs = lambda: [w.tabs.tabText(i) for i in range(w.tabs.count())]  # noqa: E731
+    n_real = len(real())
+    check("real mouse first: no Lighting page, has Advanced", "Lighting" not in tabs() and "Advanced" in tabs(),
+          tabs())
+    check("page title follows the sidebar", w.page_title.text() == tabs()[w.tabs.currentIndex()])
+    w.tabs.setCurrentIndex(tabs().index("Buttons")); pump(0.1)
+    check("switching page updates the title", w.page_title.text() == "Buttons")
+    w.device_combo.setCurrentIndex(n_real); pump()
+    check("Razer: Lighting page present", "Lighting" in tabs(), tabs())
+    check("Razer: colour + effect controls", {"logo_color", "logo_effect", "scroll_color"} <= set(w.hw_widgets))
+    check("Razer: battery pill", "63%" in w.battery_label.text(), w.battery_label.text())
+    w.hw_widgets["logo_effect"].set("breathing")
+    w.hw_widgets["logo_color"].set("#3366ff")
+    w._mark_dirty()
+    check("unapplied changes show the floating Apply bar", w.apply_bar.isVisible())
+    w.apply(); pump(0.2)
+    check("Apply reaches the device", '["setLogoBreathSingle", [51, 102, 255]]' in open(log).read())
+    check("after Apply: bar hidden, toast shown", not w.apply_bar.isVisible() and w.toast.isVisible())
+    w.device_combo.setCurrentIndex(n_real + 1); pump()
+    texts = " ".join(lab.text() for lab in w.findChildren(A.QLabel) if lab.isVisible())
+    check("Zowie: honest 'no Linux driver' advice", "Zowie" in texts and "buttons" in texts)
+    check("Zowie: still gets Pointer and Buttons pages", "Pointer" in tabs() and "Buttons" in tabs())
+    w.activity_btn.click(); pump(0.1)
+    check("Activity button shows the log", w.log.isVisible())
+    menu = w.btn_more.menu()
+    check("profile menu has every action", {a.text() for a in menu.actions() if a.text()} >=
+          {"Save as new profile…", "Duplicate…", "Rename…", "Export…", "Import…", "Delete…"})
+
+    def closer():
+        ds = [d for d in app.topLevelWidgets() if isinstance(d, QDialog) and d.isVisible()]
+        for d in ds:
+            d.reject()
+        if not ds:
+            QTimer.singleShot(200, closer)
+    QTimer.singleShot(200, closer)
+    t = time.time()
+    w.show_doctor()
+    check(f"setup check opens and closes ({time.time() - t:.2f}s)", True)
+finally:
+    fake.terminate()
+check.finish()

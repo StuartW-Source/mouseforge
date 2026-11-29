@@ -1,0 +1,292 @@
+#!/usr/bin/env python3
+"""Regenerate the README screenshots in docs/screenshots/.
+
+Everything shown is demo data: a simulated Glorious mouse, a Razer mouse served by
+tools/fake_openrazer.py, demo profiles and rules in a throwaway config directory. Nothing is
+read from or written to your real config, and no real device is touched, so the output is the
+same on any machine with PyQt6 (and looks best with KDE's Breeze style and icons installed).
+
+    python3 tools/screenshots.py
+"""
+
+from __future__ import annotations
+
+import configparser
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "docs" / "screenshots"
+sys.path.insert(0, str(ROOT))
+
+TMP = Path(tempfile.mkdtemp(prefix="mouseforge-shots-"))
+os.environ.update(XDG_CONFIG_HOME=str(TMP / "config"), XDG_STATE_HOME=str(TMP / "state"),
+                  QT_QPA_PLATFORM="offscreen", QT_SCALE_FACTOR="2", XDG_CURRENT_DESKTOP="KDE",
+                  # KDE's platform plugin (if installed) recolours Breeze's monochrome icons to match the palette
+                  QT_QPA_PLATFORMTHEME="kde")
+
+from PyQt6.QtCore import QTimer  # noqa: E402
+from PyQt6.QtGui import QColor, QIcon, QPalette  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QDialog, QStyleFactory, QTabWidget  # noqa: E402
+
+GLORIOUS_ID = "258a:2036"
+
+
+# --------------------------------------------------------------------------- demo data
+def write_demo_config():
+    from mouseforge import autoswitch, profiles
+    from mouseforge.backends.glorious_core2 import GloriousCore2  # noqa: F401
+    stages = [{"dpi": 400, "color": "#ffa40d"}, {"dpi": 800, "color": "#26b4ff"}, {"dpi": 1600, "color": "#ff2626"},
+              {"dpi": 3200, "color": "#18b30a"}, {"dpi": 6400, "color": "#5500ff"}]
+    hw = {"dpi_stages": stages, "active_stage": 2, "polling_rate": 4000, "debounce": 6, "motion_sync": False,
+          "onboard_slot": 1}
+    ptr = {"speed": 0.0, "accel_profile": "flat", "natural_scroll": False, "left_handed": False,
+           "scroll_factor": 1.0, "middle_emulation": False}
+    gaming_buttons = {
+        "BTN_SIDE": {"type": "sniper", "factor": 0.3},
+        "BTN_EXTRA": {"type": "layer"},
+        "WHEEL_LEFT": {"type": "keys", "keys": ["KEY_VOLUMEDOWN"]},
+        "WHEEL_RIGHT": {"type": "keys", "keys": ["KEY_VOLUMEUP"]},
+    }
+    gaming_shift = {
+        "BTN_LEFT": {"type": "macro", "mode": "repeat", "steps": [{"op": "tap", "keys": ["BTN_LEFT"]},
+                                                                   {"op": "wait", "ms": 40}]},
+        "BTN_RIGHT": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_M"]},
+        "WHEEL_UP": {"type": "keys", "keys": ["KEY_NEXTSONG"]},
+        "WHEEL_DOWN": {"type": "keys", "keys": ["KEY_PREVIOUSSONG"]},
+        "BTN_MIDDLE": {"type": "dpi", "target": "next"},
+    }
+    profiles.save(GLORIOUS_ID, "Desktop", device_name="Glorious Model D 2 PRO",
+                  hardware=dict(hw, active_stage=2, polling_rate=1000),
+                  pointer=dict(ptr, accel_profile="adaptive", speed=0.2),
+                  buttons={"BTN_SIDE": {"type": "keys", "keys": ["KEY_LEFTALT", "KEY_LEFT"]},
+                           "BTN_EXTRA": {"type": "keys", "keys": ["KEY_LEFTALT", "KEY_RIGHT"]}})
+    profiles.save(GLORIOUS_ID, "Gaming", device_name="Glorious Model D 2 PRO", hardware=hw, pointer=ptr,
+                  buttons=gaming_buttons, buttons_shift=gaming_shift)
+    profiles.save(GLORIOUS_ID, "Precision", device_name="Glorious Model D 2 PRO",
+                  hardware=dict(hw, active_stage=1), pointer=dict(ptr, speed=-0.3))
+    profiles.set_active(GLORIOUS_ID, "Gaming")
+    autoswitch.save(GLORIOUS_ID, {"enabled": True, "default": None, "notify": True, "rules": [
+        {"field": "class", "pattern": "steam_app_*", "profile": "Gaming"},
+        {"field": "class", "pattern": "org.blender.Blender", "profile": "Precision"},
+        {"field": "title", "pattern": "*Krita*", "profile": "Precision"},
+    ]})
+    # what the write-only Glorious driver "last sent"
+    state = TMP / "state" / "mouseforge" / "hardware"
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "glorious-core2-258a-2036.json").write_text(json.dumps(hw))
+    return ptr
+
+
+def install_demo_devices(ptr_values):
+    """Swap detection and the desktop layer for simulated ones."""
+    from mouseforge import backends, devices, doctor, focus
+    from mouseforge.backends import glorious_core2
+    from mouseforge.backends.base import Backend
+    from mouseforge.backends.desktop import POINTER_CAPS, Capability
+    from mouseforge.gui import app as gui_app
+
+    def node(n, name, keys, rels):
+        return devices.EventNode(f"/dev/input/event{n}", f"event{n}", name, set(keys), set(rels))
+
+    btns = range(0x110, 0x115)
+    glorious = devices.Mouse(
+        vendor=0x258A, product=0x2036, name="Glorious Model D 2 PRO - 4K/8KHz Edition", bus=3, group="demo-glorious",
+        events=[node(40, "Glorious Model D 2 PRO - 4K/8KHz Edition", btns, [0, 1, 6, 8, 11, 12])],
+        hidraws=[{"path": "/dev/null", "sysname": "hidraw40", "interface": 2,
+                  "descriptor": bytes.fromhex("06ffff0900a10109001500250175089540b102c0")}])
+    razer = devices.Mouse(vendor=0x1532, product=0x0084, name="Razer DeathAdder V2", bus=3, group="demo-razer",
+                          events=[node(41, "Razer DeathAdder V2", btns, [0, 1, 8, 11])])
+    devices.detect = lambda include_keyboards=False: [glorious, razer]
+
+    glorious_core2.GloriousCore2.problems = lambda self: []
+    glorious_core2.GloriousCore2.battery = lambda self: {"percent": 82, "charging": False, "status": "ok"}
+    glorious_core2.GloriousCore2.info = lambda self: {"Model": "Model D 2 PRO 4K/8K", "Firmware": "1.0.15.0"}
+
+    class DemoPointer(Backend):
+        role, name, description = "pointer", "kde-kwin", "KDE Plasma / KWin input settings"
+
+        @classmethod
+        def probe(cls, mouse):
+            return cls(mouse)
+
+        def capabilities(self):
+            return list(POINTER_CAPS) + [
+                Capability("scroll_factor", "Scroll speed", "float", "pointer", {"min": 0.1, "max": 5.0, "step": 0.1},
+                           help="Lines per wheel notch multiplier (1.0 = default)."),
+                Capability("middle_emulation", "Middle-click emulation (left+right)", "bool", "pointer")]
+
+        def read(self):
+            return dict(ptr_values)
+
+    backends.POINTER_BACKENDS[:] = [DemoPointer]
+    gui_app.remap_service_state = lambda: "active"
+    focus.support = lambda: (True, "KDE Plasma (KWin script)")
+    doctor.system_checks = lambda: [
+        doctor.Check(doctor.OK, "Can read mouse input (input group)"),
+        doctor.Check(doctor.OK, "Can create the virtual remap mouse (/dev/uinput)"),
+        doctor.Check(doctor.OK, "MouseForge service running"),
+        doctor.Check(doctor.OK, "Per-app profile switching: available", "KDE Plasma (KWin script)")]
+
+
+# --------------------------------------------------------------------------- look
+def kde_palette(scheme: str) -> QPalette | None:
+    path = Path("/usr/share/color-schemes") / f"{scheme}.colors"
+    if not path.exists():
+        return None
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.read(path)
+
+    def c(section, key):
+        r, g, b = (int(x) for x in cp[section][key].split(",")[:3])
+        return QColor(r, g, b)
+
+    p = QPalette()
+    R = QPalette.ColorRole
+    for group in (QPalette.ColorGroup.Active, QPalette.ColorGroup.Inactive):
+        p.setColor(group, R.Window, c("Colors:Window", "BackgroundNormal"))
+        p.setColor(group, R.WindowText, c("Colors:Window", "ForegroundNormal"))
+        p.setColor(group, R.Base, c("Colors:View", "BackgroundNormal"))
+        p.setColor(group, R.AlternateBase, c("Colors:View", "BackgroundAlternate"))
+        p.setColor(group, R.Text, c("Colors:View", "ForegroundNormal"))
+        p.setColor(group, R.Button, c("Colors:Button", "BackgroundNormal"))
+        p.setColor(group, R.ButtonText, c("Colors:Button", "ForegroundNormal"))
+        p.setColor(group, R.Highlight, c("Colors:Selection", "BackgroundNormal"))
+        p.setColor(group, R.HighlightedText, c("Colors:Selection", "ForegroundNormal"))
+        p.setColor(group, R.ToolTipBase, c("Colors:Tooltip", "BackgroundNormal"))
+        p.setColor(group, R.ToolTipText, c("Colors:Tooltip", "ForegroundNormal"))
+        p.setColor(group, R.PlaceholderText, c("Colors:View", "ForegroundInactive"))
+        p.setColor(group, R.Link, c("Colors:View", "ForegroundLink"))
+    dis = QPalette.ColorGroup.Disabled
+    for role in (R.WindowText, R.Text, R.ButtonText):
+        p.setColor(dis, role, c("Colors:View", "ForegroundInactive"))
+    for role in (R.Window, R.Base, R.Button):
+        p.setColor(dis, role, p.color(QPalette.ColorGroup.Active, role))
+    return p
+
+
+def pump(app, seconds=0.4):
+    end = time.time() + seconds
+    while time.time() < end:
+        app.processEvents()
+        time.sleep(0.02)
+
+
+# --------------------------------------------------------------------------- main
+def main():
+    dark_only = "--dark-only" in sys.argv
+    if not dark_only:
+        # Qt caches theme icons per process, so the dark screenshot gets its own process
+        subprocess.run([sys.executable, __file__, "--dark-only"], check=True)
+    ptr = write_demo_config()
+    log = TMP / "razer.log"
+    razer = subprocess.Popen([sys.executable, str(ROOT / "tools" / "fake_openrazer.py"), str(log)],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+    try:
+        if razer.stdout.readline().strip() != "ready":
+            raise SystemExit("fake OpenRazer daemon didn't start (is a real one running?)")
+        install_demo_devices(ptr)
+        app = QApplication(sys.argv)
+        if "Breeze" in QStyleFactory.keys():
+            app.setStyle("Breeze")
+        from mouseforge.gui.action_dialog import ActionDialog
+        from mouseforge.gui.app import MainWindow
+        OUT.mkdir(parents=True, exist_ok=True)
+
+        def shoot(scheme, tab, name, device=0):
+            pal = kde_palette(scheme)
+            if pal:
+                app.setPalette(pal)
+            from mouseforge.gui import theme
+            theme.apply(app)
+            QIcon.setThemeName("breeze-dark" if "Dark" in scheme else "breeze")
+            w = MainWindow()
+            w.resize(980, 800)
+
+            w.show()
+            pump(app, 1.0)
+            w.device_combo.setCurrentIndex(device)
+            pump(app)
+            tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]
+            w.tabs.setCurrentIndex(tabs.index(tab))
+            w.log.clear()
+            pump(app)
+            w.grab().save(str(OUT / f"{name}.png"))
+            print("wrote", OUT / f"{name}.png")
+            return w
+
+        if dark_only:
+            shoot("BreezeDark", "Performance", "performance-dark")
+            return
+        shoot("BreezeLight", "Performance", "performance")
+        w = shoot("BreezeLight", "Buttons", "buttons")
+        w._set_layer_view(True)
+        pump(app)
+        w.grab().save(str(OUT / "buttons-shift.png"))
+        print("wrote", OUT / "buttons-shift.png")
+        shoot("BreezeLight", "Automation", "automation")
+        shoot("BreezeLight", "Pointer", "pointer")
+        w = shoot("BreezeLight", "Lighting", "lighting", device=1)
+
+        # action dialog: a rapid-fire macro
+        QIcon.setThemeName("breeze")
+        dlg = ActionDialog(w, "Left button (while shift is held)",
+                           {"type": "macro", "mode": "repeat", "steps": [{"op": "tap", "keys": ["BTN_LEFT"]},
+                                                                         {"op": "wait", "ms": 40}]},
+                           ["Desktop", "Gaming", "Precision"], 5, in_layer=True)
+        dlg.resize(560, 330)
+        dlg.show()
+        pump(app)
+        dlg.grab().save(str(OUT / "remap-dialog.png"))
+        print("wrote", OUT / "remap-dialog.png")
+        dlg.close()
+
+        # mouse tester, fed a simulated 4 kHz mouse and a few clicks
+        from mouseforge.gui import tester as T
+        from mouseforge import hzmeter
+        hzmeter.read_sources = lambda mouse: ([], "direct", "Reading the mouse directly.")
+        t = T.MouseTester(w, w.ctx.mouse, 800)
+        t.source.setText("Reading the mouse directly.")
+        stamp = 1000.0
+        for _ in range(4000):
+            stamp += 1 / 4000
+            t.rate.report(stamp)
+        for press, release in [(0, .09), (.4, .48), (.9, .97), (1.4, 1.47), (1.49, 1.55)]:
+            t.clicks.key(0x110, 1, press)
+            t.clicks.key(0x110, 0, release)
+        for press, release in [(0, .1), (.6, .7)]:
+            t.clicks.key(0x111, 1, press)
+            t.clicks.key(0x111, 0, release)
+        t.clicks_changed = True
+        t.resize(620, 460)
+        t.show()
+        pump(app, 0.6)
+        t.grab().save(str(OUT / "tester.png"))
+        t.findChild(QTabWidget).setCurrentIndex(2)
+        pump(app)
+        t.grab().save(str(OUT / "tester-clicks.png"))
+        print("wrote", OUT / "tester.png", OUT / "tester-clicks.png")
+        t.done(0)
+
+        # setup check
+        def grab_dialog():
+            ds = [d for d in app.topLevelWidgets() if isinstance(d, QDialog) and d.isVisible()]
+            for d in ds:
+                d.grab().save(str(OUT / "setup-check.png"))
+                print("wrote", OUT / "setup-check.png")
+                d.reject()
+            if not ds:
+                QTimer.singleShot(200, grab_dialog)
+        QTimer.singleShot(300, grab_dialog)
+        w.show_doctor()
+    finally:
+        razer.terminate()
+
+
+if __name__ == "__main__":
+    main()

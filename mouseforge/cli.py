@@ -1,0 +1,561 @@
+"""mouseforge command-line interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from . import APP_NAME, __version__, devices, profiles
+from .backends import BackendError, context_for
+from .remap import actions
+
+ALIASES = {
+    "dpi": "dpi_stages", "stages": "dpi_stages", "stage": "active_stage",
+    "poll": "polling_rate", "polling": "polling_rate", "rate": "polling_rate", "hz": "polling_rate",
+    "sensitivity": "speed", "sens": "speed", "accel": "accel_profile", "acceleration": "accel_profile",
+    "scroll": "scroll_factor", "natural": "natural_scroll", "lefthanded": "left_handed",
+    "slot": "onboard_slot", "motionsync": "motion_sync",
+}
+
+
+def _pick(args):
+    mice = devices.detect()
+    if not mice:
+        sys.exit("No mouse detected.")
+    m = devices.find(args.device, mice)
+    if m is None:
+        sys.exit(f"No mouse matches {args.device!r}. Try `mouseforge list`.")
+    return m
+
+
+def _fmt_value(v):
+    if isinstance(v, list) and v and isinstance(v[0], dict) and "dpi" in v[0]:
+        return ", ".join(f"{s['dpi']}" + (f" {s['color']}" if s.get("color") else "") for s in v)
+    return str(v)
+
+
+def cmd_list(args):
+    mice = devices.detect(include_keyboards=args.all)
+    if not mice:
+        print("No mouse detected.")
+        return 0
+    for i, m in enumerate(mice):
+        ctx = context_for(m)
+        hw = ctx.hardware.name if ctx.hardware else "none"
+        active = profiles.get_active(m.id) or "-"
+        print(f"[{i}] {m.name}\n    id {m.id}  bus {m.bus_name}  hardware: {hw}  "
+              f"pointer: {ctx.pointer.name if ctx.pointer else 'none'}  profile: {active}")
+    return 0
+
+
+def cmd_info(args):
+    m = _pick(args)
+    ctx = context_for(m)
+    print(f"{m.name}  ({m.id}, {m.bus_name})")
+    print(f"  event nodes: {', '.join(e.sysname for e in m.events)}")
+    print(f"  hidraw nodes: {', '.join(h['sysname'] for h in m.hidraws) or '-'}")
+    print(f"  active profile: {profiles.get_active(m.id) or '-'}")
+    for role, b in (("Hardware", ctx.hardware), ("Pointer", ctx.pointer)):
+        print(f"\n{role} backend: {b.name + ' - ' + b.description if b else 'none'}")
+        if not b:
+            continue
+        for p in b.problems():
+            print(f"  ! {p}")
+        if role == "Hardware" and not args.no_probe:
+            for k, v in b.info().items():
+                print(f"  {k}: {v}")
+        cur = b.read()
+        if b.write_only:
+            print("  (this mouse can't report its settings; showing the last values MouseForge wrote)")
+        for c in b.capabilities():
+            extra = ""
+            if c.kind == "choice":
+                extra = "  [" + ", ".join(str(o[0]) for o in c.params["options"]) + "]"
+            elif c.kind in ("int", "float"):
+                extra = f"  [{c.params.get('min')}..{c.params.get('max')} step {c.params.get('step')}]"
+            elif c.kind == "dpi_stages":
+                p = c.params
+                extra = f"  [{p['min']}..{p['max']} step {p['step']}, up to {p['max_stages']} stages]"
+            exp = " (experimental)" if c.experimental else ""
+            print(f"  {c.key:<16} = {_fmt_value(cur.get(c.key, '?')):<30}{extra}{exp}")
+    print("\nRemappable inputs: " + ", ".join(code for code, _ in m.buttons))
+    for n in ctx.notes:
+        print(f"\nnote: {n}")
+    return 0
+
+
+def _parse_value(key, raw):
+    if key == "dpi_stages":
+        stages = []
+        for part in raw.split(","):
+            dpi, _, color = part.strip().partition(":")
+            s = {"dpi": int(dpi)}
+            if color:
+                s["color"] = color
+            stages.append(s)
+        return stages
+    return raw
+
+
+def cmd_set(args):
+    m = _pick(args)
+    ctx = context_for(m)
+    caps = ctx.capabilities()
+    hw_keys = {c.key for c in caps["hardware"]}
+    ptr_keys = {c.key for c in caps["pointer"]}
+    out = {"hardware": {}, "pointer": {}}
+    for item in args.settings:
+        if "=" not in item:
+            sys.exit(f"expected key=value, got {item!r}")
+        k, v = item.split("=", 1)
+        k = ALIASES.get(k.strip().lower().replace("-", "_"), k.strip().lower().replace("-", "_"))
+        if k not in hw_keys | ptr_keys:
+            sys.exit(f"{m.name} has no setting {k!r}. Available: {', '.join(sorted(hw_keys | ptr_keys))}")
+        try:
+            out["hardware" if k in hw_keys else "pointer"][k] = _parse_value(k, v)
+        except ValueError:
+            sys.exit(f"error: {k}={v!r} isn't valid (DPI stages look like dpi=800,1600 or dpi=800:#ff0000,1600)")
+    if "dpi_stages" in out["hardware"] and stage_old_colors(ctx):
+        # keep existing stage colours when only DPI numbers were given
+        old = ctx.hardware.read().get("dpi_stages", [])
+        for i, s in enumerate(out["hardware"]["dpi_stages"]):
+            if "color" not in s and i < len(old) and old[i].get("color"):
+                s["color"] = old[i]["color"]
+    try:
+        for line in ctx.apply(out):
+            print(line)
+    except (BackendError, ValueError) as e:
+        sys.exit(f"error: {e}")
+    if args.save:
+        name = profiles.get_active(m.id)
+        if not name:
+            sys.exit("No active profile to save into; use `mouseforge profile save NAME`.")
+        data = profiles.load(m.id, name) or {}
+        for role in ("hardware", "pointer"):
+            data.setdefault(role, {}).update(getattr(ctx, role).clean(out[role]) if getattr(ctx, role) else {})
+        profiles.save(m.id, name, device_name=m.name, hardware=data["hardware"], pointer=data["pointer"],
+                      buttons=data.get("buttons"))
+        print(f"saved into profile '{name}'")
+    return 0
+
+
+def stage_old_colors(ctx):
+    return ctx.hardware and ctx.hardware.cap_map().get("dpi_stages", None) and \
+        ctx.hardware.cap_map()["dpi_stages"].params.get("colors")
+
+
+def cmd_get(args):
+    m = _pick(args)
+    print(json.dumps(context_for(m).read(), indent=2))
+    return 0
+
+
+def cmd_map(args):
+    m = _pick(args)
+    valid = {code for code, _ in m.buttons}
+    src = args.button.upper()
+    src = {"LEFT": "BTN_LEFT", "RIGHT": "BTN_RIGHT", "MIDDLE": "BTN_MIDDLE", "BACK": "BTN_SIDE",
+           "SIDE": "BTN_SIDE", "FORWARD": "BTN_EXTRA", "EXTRA": "BTN_EXTRA"}.get(src, src)
+    if src not in valid:
+        sys.exit(f"{m.name} has no input {src}. Available: {', '.join(sorted(valid))}")
+    try:
+        action = actions.parse_cli_action(args.action)
+    except ValueError as e:
+        sys.exit(f"error: {e}")
+    name = profiles.get_active(m.id)
+    if not name or profiles.load(m.id, name) is None:   # none yet, or the active one was deleted
+        name = "Default"
+        ctx = context_for(m)
+        cur = ctx.read()
+        profiles.save(m.id, name, device_name=m.name, hardware=cur["hardware"], pointer=cur["pointer"])
+        profiles.set_active(m.id, name)
+        print(f"created profile '{name}' from current settings")
+    data = profiles.load(m.id, name)
+    buttons, shift = data.get("buttons", {}), data.get("buttons_shift", {})
+    target = shift if args.shift else buttons
+    if args.shift and action["type"] == "layer":
+        sys.exit("the shift button itself can't be mapped inside the shift layer")
+    if args.shift and not any(a.get("type") == "layer" for a in buttons.values()):
+        print("note: no button is set to 'layer' yet, so this mapping won't be reachable until one is "
+              "(e.g. mouseforge map back layer)")
+    if action["type"] == "default":
+        target.pop(src, None)
+    else:
+        target[src] = action
+    profiles.save(m.id, name, device_name=m.name, hardware=data.get("hardware"), pointer=data.get("pointer"),
+                  buttons=buttons, buttons_shift=shift)
+    print(f"{src}{' (shift layer)' if args.shift else ''} -> {actions.describe(action)}  (profile '{name}')")
+    print("The remap daemon applies this; make sure it's running: systemctl --user status mouseforge-remap")
+    return 0
+
+
+def cmd_profile(args):
+    m = _pick(args)
+    dev = m.id
+    op = args.op
+    if op == "list":
+        active = (profiles.get_active(dev) or "").lower()
+        names = profiles.list_profiles(dev)
+        if not names:
+            print("No profiles yet. Save one with `mouseforge profile save NAME`.")
+        for n in names:
+            print(("* " if n.lower() == active else "  ") + n)
+        return 0
+    if op in ("next", "prev"):
+        name = profiles.neighbour(dev, 1 if op == "next" else -1)
+        if not name:
+            sys.exit("No profiles saved.")
+        args.name = name
+        op = "apply"
+    if not args.name:
+        sys.exit(f"`profile {op}` needs a NAME")
+    if op == "save":
+        ctx = context_for(m)
+        cur = ctx.read()
+        existing = profiles.load(dev, args.name) or {}
+        active = profiles.get_active(dev)
+        buttons = existing.get("buttons")
+        if buttons is None and active:
+            buttons = (profiles.load(dev, active) or {}).get("buttons", {})
+        p = profiles.save(dev, args.name, device_name=m.name, hardware=cur["hardware"], pointer=cur["pointer"],
+                          buttons=buttons or {})
+        profiles.set_active(dev, args.name)
+        print(f"saved '{args.name}' -> {p}")
+    elif op == "apply":
+        ctx = context_for(m)
+        try:
+            for line in profiles.apply(ctx, args.name, notify=args.notify):
+                print(line)
+        except (KeyError, BackendError, ValueError) as e:
+            if args.notify:
+                profiles.notify_user("Profile switch failed", str(e))
+            sys.exit(f"error: {e}")
+    elif op == "delete":
+        print("deleted" if profiles.delete(dev, args.name) else "no such profile")
+    elif op == "show":
+        data = profiles.load(dev, args.name)
+        if data is None:
+            sys.exit("no such profile")
+        print(json.dumps(data, indent=2))
+    elif op == "export":
+        if not args.new_name:
+            sys.exit("usage: mouseforge profile export NAME FILE")
+        try:
+            print(f"exported to {profiles.export_profile(dev, args.name, args.new_name)}")
+        except KeyError as e:
+            sys.exit(f"error: {e}")
+    elif op == "import":
+        try:
+            name, notes = profiles.import_profile(dev, args.name, args.new_name, device_name=m.name)
+        except (ValueError, OSError) as e:
+            sys.exit(f"error: {e}")
+        print(f"imported as '{name}'")
+        for n in notes:
+            print(f"note: {n}")
+    elif op == "duplicate":
+        try:
+            print(f"created '{profiles.duplicate(dev, args.name, args.new_name)}'")
+        except KeyError as e:
+            sys.exit(f"error: {e}")
+    elif op == "rename":
+        if not args.new_name:
+            sys.exit("usage: profile rename OLD NEW")
+        try:
+            profiles.rename(dev, args.name, args.new_name)
+        except (KeyError, ValueError) as e:
+            sys.exit(f"error: {e}")
+        print(f"renamed to '{args.new_name}'")
+    return 0
+
+
+def cmd_battery(args):
+    mice = devices.detect() if not args.device else [_pick(args)]
+    found = False
+    for m in mice:
+        b = context_for(m).battery()
+        if b is None:
+            continue
+        found = True
+        if b.get("percent") is None:
+            print(f"{m.name}: {b.get('status')}")
+        else:
+            print(f"{m.name}: {b['percent']}%" + (" (charging)" if b.get("charging") else ""))
+    if not found:
+        print("No mouse with a readable battery.")
+    return 0
+
+
+def cmd_rules(args):
+    from . import autoswitch
+    m = _pick(args)
+    cfg = autoswitch.load(m.id)
+    op = args.op
+    if op == "list":
+        print(f"Per-app switching for {m.name}: {'ON' if cfg['enabled'] else 'off'}")
+        d = cfg.get("default")
+        print("  when no rule matches: " + ("go back to the previous profile" if not d else
+                                           "keep the current profile" if d == autoswitch.KEEP else f"use '{d}'"))
+        for i, r in enumerate(cfg.get("rules", []), 1):
+            print(f"  {i}. {r.get('field', 'class')} ~ {r.get('pattern')!r:<28} -> {r.get('profile')}")
+        if not cfg.get("rules"):
+            print("  (no rules) add one: mouseforge rules add 'steam_app_*' Gaming")
+        recent = autoswitch.recent_windows()[:8]
+        if recent:
+            print("\nRecently focused apps: " + ", ".join(w["class"] for w in recent))
+        return 0
+    if op in ("on", "off"):
+        cfg["enabled"] = op == "on"
+    elif op == "add":
+        if not args.pattern or not args.profile:
+            sys.exit("usage: mouseforge rules add PATTERN PROFILE [--title]")
+        if args.profile.lower() not in (n.lower() for n in profiles.list_profiles(m.id)):
+            sys.exit(f"no profile {args.profile!r}; see `mouseforge profile list`")
+        cfg.setdefault("rules", []).append({"field": "title" if args.title else "class",
+                                            "pattern": args.pattern, "profile": args.profile})
+        cfg["enabled"] = True
+    elif op == "remove":
+        try:
+            cfg["rules"].pop(int(args.pattern) - 1)
+        except (TypeError, ValueError, IndexError):
+            sys.exit("usage: mouseforge rules remove N   (N from `rules list`)")
+    elif op == "default":
+        val = (args.pattern or "previous").strip()
+        if val.lower() in ("previous", "back", "restore"):
+            cfg["default"] = None
+        elif val.lower() == "keep":
+            cfg["default"] = autoswitch.KEEP
+        elif val.lower() in (n.lower() for n in profiles.list_profiles(m.id)):
+            cfg["default"] = val
+        else:
+            sys.exit("default must be 'previous', 'keep' or a profile name")
+    autoswitch.save(m.id, cfg)
+    print("saved; the MouseForge service picks this up within a few seconds")
+    return 0
+
+
+def cmd_doctor(_args):
+    from . import doctor
+    marks = {"ok": "\033[32m✓\033[0m", "warn": "\033[33m!\033[0m", "fail": "\033[31m✗\033[0m", "info": "·"}
+    if not sys.stdout.isatty():
+        marks = {"ok": "OK  ", "warn": "WARN", "fail": "FAIL", "info": "--  "}
+    worst = 0
+    for section, checks in doctor.run_all():
+        print(f"\n{section}")
+        for c in checks:
+            worst = max(worst, {"fail": 2, "warn": 1}.get(c.status, 0))
+            print(f"  {marks[c.status]} {c.title}")
+            if c.detail:
+                print(f"      {c.detail}")
+            if c.fix:
+                for line in c.fix.splitlines():
+                    print(f"      fix: {line}")
+    return 1 if worst == 2 else 0
+
+
+def cmd_debug(args):
+    """Live polling rate vs the configured rate (`mouseforge debug hz`)."""
+    import signal
+    import time
+    from . import hzmeter
+    signal.signal(signal.SIGPIPE, signal.SIG_DFL)   # quit quietly when piped into `head` etc.
+    m = _pick(args)
+    ctx = context_for(m)
+    expected, note = hzmeter.expected_rate(ctx)
+    mon = hzmeter.HzMonitor(m)
+    if not mon.start():
+        sys.exit("can't read the mouse: " + ("; ".join(mon.errors) or "no input nodes") +
+                 " (you need to be in the 'input' group)")
+    tty = sys.stdout.isatty()
+    log = open(args.log, "a", encoding="utf-8") if args.log else None
+    print(f"{m.name}: expected {f'{expected} Hz ({note})' if expected else 'unknown (' + note + ')'}")
+    if mon.via != "direct":
+        print("note: " + mon.note)
+    print("Move the mouse quickly in circles. Ctrl+C to stop.\n")
+    marks = {"ok": "OK  ", "low": "LOW ", "high": "HIGH", "unknown": "    "}
+    end = time.monotonic() + args.seconds if args.seconds else None
+    samples = []
+    try:
+        while end is None or time.monotonic() < end:
+            time.sleep(0.5)
+            snap = mon.snapshot()
+            if snap["hz"] is None or snap["last"] is None:
+                line = "waiting for movement…"
+                kind = "unknown"
+            else:
+                samples.append(snap["hz"])
+                kind, msg = hzmeter.verdict(snap["hz"], expected)
+                line = (f"{snap['hz']:7,.0f} Hz   peak {snap['peak']:7,.0f} Hz" +
+                        (f"   expected {expected} Hz   {marks[kind]} {msg}" if expected else
+                         f"   looks like {hzmeter.nearest_rate(snap['peak'])} Hz"))
+            if snap["dropped"]:
+                line += f"   ({snap['dropped']} drop(s): system busy)"
+            if tty:
+                print("\r\033[K" + line, end="", flush=True)
+            elif snap["hz"] is not None or not samples and not getattr(cmd_debug, "_waited", False):
+                cmd_debug._waited = True
+                print(line, flush=True)
+            if log and snap["hz"] is not None:
+                log.write(f"{time.strftime('%H:%M:%S')} {line.strip()}\n")
+    except KeyboardInterrupt:
+        pass
+    finally:
+        mon.stop()
+        if log:
+            log.close()
+    if tty:
+        print()
+    if samples:
+        import statistics
+        peak = max(samples)
+        kind, msg = hzmeter.verdict(peak, expected)
+        print(f"\nsummary: median {statistics.median(samples):,.0f} Hz, peak {peak:,.0f} Hz"
+              + (f", expected {expected} Hz: {msg}" if expected else ""))
+        return 0 if kind in ("ok", "unknown") else 2
+    print("\nno movement measured")
+    return 1
+
+
+def cmd_autostart(args):
+    from . import autostart
+    if args.state == "on":
+        print(f"the tray icon will start at login ({autostart.enable()})")
+    elif args.state == "off":
+        autostart.disable()
+        print("the tray icon won't start at login")
+    else:
+        print("on" if autostart.is_enabled() else "off")
+    return 0
+
+
+def cmd_restore(args):
+    """Re-apply each connected mouse's active profile (used at login)."""
+    rc = 0
+    for m in devices.detect():
+        name = profiles.get_active(m.id)
+        if not name:
+            continue
+        try:
+            for line in profiles.apply(context_for(m), name):
+                print(line)
+        except Exception as e:
+            print(f"{m.name}: {e}", file=sys.stderr)
+            rc = 1
+    return rc
+
+
+def cmd_gui(args):
+    from .gui.app import run
+    return run(start_hidden=args.tray)
+
+
+def cmd_daemon(_args):
+    from .remap.daemon import main as dmain
+    return dmain()
+
+
+def build_parser():
+    p = argparse.ArgumentParser(prog="mouseforge", description=f"{APP_NAME} - configure any mouse on Linux")
+    p.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    p.add_argument("-d", "--device", help="mouse to use: index, vid:pid or part of the name (default: first)")
+    sub = p.add_subparsers(dest="cmd")
+    # let -d also be given after the subcommand ("mouseforge set -d glorious dpi=800")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("-d", "--device", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    _add = sub.add_parser
+    sub.add_parser = lambda *a, **k: _add(*a, parents=[common], **k)
+
+    s = sub.add_parser("list", help="list detected mice")
+    s.add_argument("--all", action="store_true", help="include keyboards that expose a pointer")
+    s.set_defaults(fn=cmd_list)
+
+    s = sub.add_parser("info", help="show what can be configured on a mouse and current values")
+    s.add_argument("--no-probe", action="store_true", help="don't query the device (firmware/battery)")
+    s.set_defaults(fn=cmd_info)
+
+    s = sub.add_parser("get", help="print current settings as JSON")
+    s.set_defaults(fn=cmd_get)
+
+    s = sub.add_parser("set", help="change settings, e.g. dpi=800,1600,3200 polling_rate=1000 speed=0",
+                       description="Keys: dpi_stages (dpi), active_stage (stage), polling_rate (poll), debounce, "
+                                   "motion_sync, onboard_slot (slot), speed (sensitivity), accel_profile "
+                                   "(flat|adaptive), natural_scroll, left_handed, scroll_factor, middle_emulation. "
+                                   "DPI stages take colours too: dpi=800:#ff0000,1600:#00ff00")
+    s.add_argument("settings", nargs="+", metavar="KEY=VALUE")
+    s.add_argument("--save", action="store_true", help="also store the change in the active profile")
+    s.set_defaults(fn=cmd_set)
+
+    s = sub.add_parser("map", help="remap a button in the active profile",
+                       description="ACTION: default | disabled | button:middle | keys:ctrl+c | scroll:up | "
+                                   "command:'konsole' | profile:next | profile:NAME | dpi:next | dpi:prev | dpi:2 | "
+                                   "sniper:30 | layer | macro:'ctrl+c, wait 50, click left' | "
+                                   "macro-repeat:'click left, wait 40' (rapid-fire) | macro-toggle:'hold w, wait 1000'")
+    s.add_argument("button", help="BTN_SIDE, BTN_EXTRA, BTN_MIDDLE, WHEEL_LEFT... (or back/forward/middle)")
+    s.add_argument("action")
+    s.add_argument("--shift", action="store_true", help="map it in the shift layer (used while a 'layer' button is held)")
+    s.set_defaults(fn=cmd_map)
+
+    s = sub.add_parser("profile", help="manage profiles")
+    s.add_argument("op", choices=["list", "save", "apply", "delete", "show", "rename", "duplicate", "export",
+                                  "import", "next", "prev"],
+                   help="export NAME FILE | import FILE [NEW_NAME] | duplicate NAME [NEW_NAME] | rename OLD NEW")
+    s.add_argument("name", nargs="?")
+    s.add_argument("new_name", nargs="?")
+    s.add_argument("--notify", action="store_true", help="show a desktop notification (good for hotkeys)")
+    s.set_defaults(fn=cmd_profile)
+
+    s = sub.add_parser("battery", help="show the battery level of wireless mice")
+    s.set_defaults(fn=cmd_battery)
+
+    s = sub.add_parser("rules", help="per-app automatic profile switching (KDE Plasma)",
+                       description="list | on | off | add PATTERN PROFILE [--title] | remove N | default previous|keep|PROFILE")
+    s.add_argument("op", choices=["list", "on", "off", "add", "remove", "default"])
+    s.add_argument("pattern", nargs="?", help="glob on the window class, e.g. 'steam_app_*' (or title with --title)")
+    s.add_argument("profile", nargs="?")
+    s.add_argument("--title", action="store_true", help="match the window title instead of the app class")
+    s.set_defaults(fn=cmd_rules)
+
+    s = sub.add_parser("doctor", help="check your setup and show how to fix anything missing")
+    s.set_defaults(fn=cmd_doctor)
+
+    s = sub.add_parser("debug", help="live diagnostics, e.g. `debug hz` shows the real polling rate vs the setting")
+    s.add_argument("what", choices=["hz"], help="hz: measure the polling rate live")
+    s.add_argument("--seconds", type=float, default=0, help="stop after this many seconds (default: until Ctrl+C)")
+    s.add_argument("--log", metavar="FILE", help="also append each reading to FILE")
+    s.set_defaults(fn=cmd_debug)
+
+    s = sub.add_parser("autostart", help="start the tray icon at login: on | off | status")
+    s.add_argument("state", choices=["on", "off", "status"], nargs="?", default="status")
+    s.set_defaults(fn=cmd_autostart)
+
+    s = sub.add_parser("restore", help="re-apply the active profile of every connected mouse")
+    s.set_defaults(fn=cmd_restore)
+
+    s = sub.add_parser("gui", help="open the graphical app")
+    s.add_argument("--tray", action="store_true", help="start minimised to the system tray")
+    s.set_defaults(fn=cmd_gui)
+
+    s = sub.add_parser("daemon", help="run the button-remapping daemon (normally a systemd user service)")
+    s.set_defaults(fn=cmd_daemon)
+    return p
+
+
+def main(argv=None):
+    import os
+    try:
+        rc = _main(argv)
+        sys.stdout.flush()   # surface a closed pipe here rather than as noise at interpreter exit
+        return rc
+    except BrokenPipeError:   # e.g. `mouseforge debug hz | head`
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
+
+
+def _main(argv=None):
+    p = build_parser()
+    args = p.parse_args(argv)
+    if not getattr(args, "fn", None):
+        import os
+        graphical = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
+        args = p.parse_args((["-d", args.device] if args.device else []) + (["gui"] if graphical else ["info"]))
+    return args.fn(args) or 0

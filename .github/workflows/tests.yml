@@ -1,0 +1,34 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Install dependencies
+        run: |
+          pacman -Syu --noconfirm --needed python python-pyqt6 qt6-svg python-evdev python-gobject \
+            dbus git desktop-file-utils appstream
+      - uses: actions/checkout@v4
+      - name: Byte-compile everything
+        run: python -m compileall -q mouseforge tests tools
+      - name: Validate desktop entry and AppStream metadata
+        run: |
+          desktop-file-validate data/mouseforge.desktop
+          appstreamcli validate --no-net data/io.github.stuartw_source.mouseforge.metainfo.xml
+      # Suites that need /dev/uinput and real input devices (remap, features, service, tester, conflict,
+      # debug_hz) can't run on CI runners: run tests/run_all.sh locally for those.
+      - name: Backend, desktop, GUI and edge-case suites
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          cd tests
+          for t in test_desktops test_rivalcfg test_openrazer test_gui test_edges; do
+            echo "::group::$t"
+            dbus-run-session -- python -u "$t.py"
+            echo "::endgroup::"
+          done

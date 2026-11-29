@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=MouseForge
+GenericName=Mouse Settings
+Comment=Configure DPI, polling rate, lighting, sensitivity, buttons and profiles for any mouse
+Exec=mouseforge gui
+Icon=mouseforge
+Terminal=false
+Categories=Settings;HardwareSettings;Qt;
+Keywords=mouse;dpi;polling;sensitivity;buttons;remap;macro;razer;logitech;steelseries;glorious;
+StartupWMClass=mouseforge
+Actions=NextProfile;
+
+[Desktop Action NextProfile]
+Name=Next profile
+Exec=mouseforge profile next --notify

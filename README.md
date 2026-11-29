@@ -1,0 +1,310 @@
+# MouseForge
+
+One app for every mouse setting on Linux, whatever mouse you have: DPI stages, polling rate,
+lighting, debounce, pointer sensitivity and acceleration, scrolling, button remapping, battery,
+and profiles that switch automatically per app. It identifies the mouse that's plugged in and
+shows only the settings that mouse and your desktop support. When something isn't supported, it
+tells you why and what to install.
+
+Use it as a GUI (Qt), from the system tray, or as a CLI. Run `mouseforge doctor` (or **Setup check**
+in the app) to see exactly what works on your machine.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/performance-dark.png">
+    <img src="docs/screenshots/performance.png" alt="MouseForge: DPI stages with indicator colours and polling rate for a Glorious Model D 2 PRO" width="720">
+  </picture>
+</p>
+
+## Screenshots
+
+| | |
+|---|---|
+| <img src="docs/screenshots/buttons.png" alt="Button remapping table" width="420"><br>**Buttons:** remap any button or wheel direction | <img src="docs/screenshots/automation.png" alt="Per-app profile rules" width="420"><br>**Automation:** switch profiles per app or window title |
+| <img src="docs/screenshots/pointer.png" alt="Pointer speed, acceleration and scrolling" width="420"><br>**Pointer:** sensitivity, acceleration and scrolling | <img src="docs/screenshots/lighting.png" alt="Razer lighting controls" width="420"><br>**Lighting:** per-zone effects, colours and brightness (Razer via OpenRazer) |
+| <img src="docs/screenshots/buttons-shift.png" alt="Shift layer mappings" width="420"><br>**Shift layer:** a second set of mappings while a button is held | <img src="docs/screenshots/remap-dialog.png" alt="Macro editor set up for rapid-fire" width="420"><br>**Macros:** sequences, rapid-fire and toggles |
+| <img src="docs/screenshots/tester.png" alt="Mouse tester measuring 4000 Hz" width="420"><br>**Mouse tester:** the real polling rate, DPI accuracy… | <img src="docs/screenshots/tester-clicks.png" alt="Click test flagging a double click" width="420"><br>**…and worn switches that double-click** |
+| <img src="docs/screenshots/setup-check.png" alt="Setup check listing what works" width="420"><br>**Setup check:** what works, and how to fix what doesn't | |
+
+## What works with which mouse
+
+Every mouse gets **pointer settings**, **button remapping**, **profiles** and **per-app switching**.
+On top of that, hardware settings stored on the mouse itself come from whichever driver claims it:
+
+| Mouse | Hardware settings | Driver |
+|---|---|---|
+| Glorious Model D 2 PRO / O 2 PRO 4K/8K | DPI stages + colours, polling up to 8 kHz, debounce, motion sync, onboard slots, battery | built in (verified on a D 2 PRO) |
+| Razer | DPI / DPI stages, polling rate (incl. HyperPolling where reported), logo / scroll wheel / backlight lighting and brightness, sleep timer, battery | [OpenRazer](https://openrazer.github.io/) |
+| Logitech, ASUS ROG, Roccat, many SteelSeries, older Glorious (Model O/D/I), openinput | DPI stages, polling rate, debounce, angle snapping, LEDs, onboard profiles | libratbag (`ratbagd`, the engine behind Piper) |
+| SteelSeries (Rival, Sensei, Aerox, Prime…) | DPI presets, polling rate, LED colours, light effects, battery | [rivalcfg](https://github.com/flozz/rivalcfg) |
+| Anything else | – (tells you if the maker has a web/Windows configurator, or if it's set with buttons on the mouse) | – |
+
+Battery also comes from the kernel for mice it reports on (Logitech, many Bluetooth mice).
+
+The controls are generated from what each driver reports, so a mouse only shows settings it has.
+OpenRazer, libratbag and rivalcfg are optional: install the one for your mouse and MouseForge picks
+it up. The app and `mouseforge doctor` tell you which one and give the install command for your distro.
+
+**Testing status:** the Glorious driver, KDE Plasma and the remapper have been verified on real
+hardware. The OpenRazer, rivalcfg, libratbag LED, Hyprland, Sway, X11 and Cinnamon/GNOME code paths are
+tested against simulated devices and command output, not yet on real hardware. Reports are welcome.
+
+## What works on which desktop
+
+| Desktop | Pointer settings | Kept after logout | Per-app switching |
+|---|---|---|---|
+| KDE Plasma (Wayland/X11) | per mouse | yes | yes (KWin script) |
+| GNOME, Budgie, Pantheon | all mice together (desktop limitation) | yes | X11 only (GNOME Wayland has no API for it) |
+| Cinnamon | all mice together | yes | X11 only |
+| Hyprland | per mouse | re-applied at login | yes |
+| Sway / i3-compatible | per mouse | re-applied at login | yes |
+| Any other X11 desktop (XFCE, MATE, i3, Openbox…) | per mouse (xinput) | re-applied at login | yes (needs `xprop`) |
+
+## How it works
+
+| Layer | What it changes | How |
+|---|---|---|
+| **Hardware** | settings stored in the mouse | built-in Glorious driver, OpenRazer, libratbag or rivalcfg (first that claims the mouse) |
+| **Pointer** | sensitivity, acceleration profile, natural scroll, left-handed, scroll speed, middle-click emulation | KWin D-Bus, gsettings, hyprctl, swaymsg or xinput |
+| **Buttons** | remap any button or wheel direction to another button, a key or shortcut, scrolling, a command, a profile switch, a DPI stage change, a **macro**, **sniper** (slow pointer while held) or the **shift layer**, or disable it | `mouseforge-remap` service (evdev grab → uinput). Works with **any** mouse |
+
+On top of that:
+- **Sniper button:** hold it to slow the pointer (5–95%) for precise aiming. It works instantly on every
+  desktop because the remap service scales the movement itself; the mouse's DPI isn't touched.
+- **Macros and rapid-fire:** sequences written as plain text, e.g. `ctrl+c, wait 50, click left,
+  hold shift, a, release shift`. Each macro runs once per press, repeats while held (rapid-fire), or
+  toggles on and off. Presets are included, and stopping a macro always releases any keys it holds.
+- **Shift layer:** set one button to "Shift layer (hold)" and every other button and wheel direction
+  gets a second mapping while it's held (e.g. wheel = volume normally, track skip with shift).
+- **Mouse tester** (**Test mouse** in the app): measures the real polling rate from kernel timestamps and
+  compares it with the setting, checks DPI against a distance you move, and flags worn switches that
+  double-click.
+- **Polling-rate debug readout:** turn on **Device → Debug** to see the live Hz at the bottom of the
+  window, next to the rate the mouse is set to (✓ / ✗), with a line in the activity log whenever it
+  changes. From a terminal, `mouseforge debug hz` does the same. The comparison knows the wireless limit:
+  a receiver set to 8000 Hz should deliver 4000 Hz.
+- **Share profiles:** export a profile to a file, import a friend's, or duplicate one as a starting point.
+- **Battery indicator:** wireless mice show their level on the tray icon (green/amber/red gauge, ⚡ when
+  charging), in the tray tooltip and menu, and next to the device name. You get a notification at the
+  low (20%) and critical (10%) levels; thresholds and polling interval are on the Device page.
+- **Automatic profile per app:** rules on the **Automation** tab (or `mouseforge rules`) pick a profile
+  by app (window class) or window title, with `*` wildcards. Title rules also react when the focused
+  window's title changes (e.g. switching browser tabs). When you leave a matched app, including closing
+  it to an empty desktop, it goes back to the profile you had before, unless you changed profile by hand
+  in the meantime; or choose a fixed fallback profile. A window must keep focus for 0.3 s before a
+  switch, and only settings that differ between the two profiles are sent to the mouse.
+
+A **profile** stores all three layers. Profiles are kept per mouse model in
+`~/.config/mouseforge/profiles/<vid>-<pid>/`.
+
+## Install
+
+### Arch Linux and derivatives (AUR)
+
+```bash
+yay -S mouseforge        # latest release
+yay -S mouseforge-git    # or: latest development version
+```
+
+Then, as your normal user:
+
+```bash
+systemctl --user enable --now mouseforge-remap.service   # button remaps and per-app profiles
+mouseforge autostart on                                  # optional: tray icon at login
+```
+
+Unplug and replug your mouse (or its receiver) once so the new device permissions apply. If
+`id -nG` doesn't list `input`, add yourself with `sudo usermod -aG input $USER` and log out and back in.
+
+### From source (any distribution)
+
+Needs Python 3.10+, PyQt6 (with Qt's SVG module), python-evdev and PyGObject.
+
+```bash
+git clone https://github.com/StuartW-Source/mouseforge.git
+cd mouseforge
+./install.sh               # add --no-autostart to skip the tray icon at login
+```
+
+`install.sh`:
+- puts a `mouseforge` launcher in `~/.local/bin`
+- adds the menu entry and icon, and optionally the tray icon at login
+- enables the `mouseforge-remap` systemd user service
+- installs a udev rule with **sudo**, so your user can talk to supported mice and `/dev/uinput`
+
+Remove it with `./uninstall.sh` (add `--purge` to delete profiles and settings too).
+
+### Optional drivers
+
+Install the one for your mouse; MouseForge picks it up automatically, and **Setup check** tells you
+which one you need:
+- **libratbag** (`ratbagd`): Logitech, ASUS ROG, Roccat, many SteelSeries, older Glorious mice
+- **OpenRazer**: Razer mice
+- **rivalcfg**: SteelSeries mice
+
+## GUI
+
+Run `mouseforge` (or open **MouseForge** from the menu). The window follows your desktop's light or dark
+theme and accent colour.
+
+- **Sidebar:** the connected mouse (with its battery and active profile), the pages, and **Test mouse**,
+  **Setup check** and **Activity** (the log) at the bottom.
+- **Pages:** only the ones your mouse supports appear.
+  - **Performance**: DPI stages (add or remove stages, pick the active one, set colours) and polling rate
+  - **Lighting**: effects, colours and brightness
+  - **Pointer**: sensitivity, acceleration profile, scrolling
+  - **Buttons**: **Change** any input; **Normal** / **While shift is held** for the shift layer
+  - **Automation**: per-app profile rules
+  - **Advanced**: debounce, motion sync, onboard slot
+  - **Device**: hardware details (**Query device** reads firmware and battery), battery alerts, debug readout
+- **Profile:** the dropdown at the top right applies a profile when you pick it, **Save** stores your current
+  settings in it, and **⋯** holds Save as new, Duplicate, Rename, Export, Import and Delete.
+- **Apply:** changes are made first and sent when you press **Apply** on the bar that appears; **Revert**
+  discards them.
+
+**Tray icon**:
+- left-click shows or hides the window
+- middle-click switches to the next profile
+- right-click lists every profile
+
+Closing the window leaves the app in the tray.
+
+## CLI
+
+```bash
+mouseforge list                                  # detected mice and their backends
+mouseforge info                                  # every setting, its range and current value
+mouseforge set dpi=800,1600,3200 stage=2 poll=1000
+mouseforge set dpi=800:#ff0000,1600:#00ff00      # stage colours
+mouseforge set sensitivity=-0.2 accel=flat       # pointer speed is -1..1
+mouseforge set debounce=6 motion_sync=on --save  # --save also stores it in the active profile
+mouseforge map back keys:ctrl+c                  # side button -> Ctrl+C
+mouseforge map forward dpi:next                  # side button cycles hardware DPI
+mouseforge map wheel_left profile:next
+mouseforge map BTN_EXTRA command:'spectacle -r'
+mouseforge map back sniper:30                    # slow the pointer to 30% while held
+mouseforge map forward layer                     # forward = shift button...
+mouseforge map wheel_up keys:next --shift        # ...so wheel up skips tracks while it's held
+mouseforge map left 'macro-repeat:click left, wait 40' --shift   # rapid-fire while shift is held
+mouseforge map middle "macro:ctrl+c, wait 80, ctrl+v"
+mouseforge map back default                      # undo a remap
+mouseforge profile save Gaming
+mouseforge profile apply Desktop
+mouseforge profile next --notify                 # bind this to a global shortcut
+mouseforge profile list | show | rename | delete
+mouseforge profile export Gaming ~/gaming.mouseforge.json
+mouseforge profile import ~/friends.mouseforge.json "Friend's setup"
+mouseforge profile duplicate Gaming "Gaming (low DPI)"
+mouseforge -d razer info                         # choose a mouse by index, vid:pid or part of its name
+mouseforge battery                               # battery level of wireless mice
+mouseforge rules add 'steam_app_*' Gaming        # every Steam/Proton game -> Gaming (also turns rules on)
+mouseforge rules add '*Blender*' Precision --title
+mouseforge rules default previous                # leaving a matched app restores the profile you had (default)
+mouseforge rules default Desktop                 # ...or always use one fallback profile (or: keep)
+mouseforge rules list | on | off | remove N
+mouseforge restore                               # re-send each mouse's active profile (e.g. after using it on another PC)
+mouseforge doctor                                # check permissions, services and drivers, with fixes
+mouseforge debug hz                              # live polling rate vs the setting (Ctrl+C to stop)
+mouseforge debug hz --seconds 10 --log hz.txt    # timed run, readings appended to a file
+```
+
+Finding an app's class: switch to it, then open **Automation → Add from recent app**, or run
+`mouseforge rules list`, which prints recently focused apps.
+
+**Quick switching from the keyboard:** in KDE, open System Settings → Shortcuts → Add Command,
+and enter `mouseforge profile next --notify`. You can also map a spare mouse button to `profile:next`.
+
+## Glorious Model D 2 PRO 4K/8K notes
+
+- libratbag/Piper has no support for this model. The `.device` file that was already in
+  `/usr/share/libratbag/` matches USB ID `258a:201c`, while your receiver is `258a:2036`, and the
+  protocol isn't the Sinowealth one anyway. MouseForge has its own driver for it.
+- The protocol comes from the community's reverse engineering
+  ([OpenMouse-Project/mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol) PRs #181 and #198).
+  It was derived from captures of the Model O 2 PRO and from Glorious CORE's source. It has been
+  **confirmed on a D 2 PRO 4K/8K through the receiver** (firmware 1.0.15.0): firmware and battery
+  reads, DPI stages, stage colours and active stage all work. Motion Sync is still unconfirmed and
+  marked experimental. If something doesn't take effect, `mouseforge info` shows the firmware query
+  reply, which helps with debugging.
+- The mouse **can't report its current settings**; Glorious CORE can't either. MouseForge shows the
+  last values it wrote, stored in `~/.local/state/mouseforge/hardware/`. Until you apply something
+  once, the values shown are the factory defaults (400/800/1600/3200, 1000 Hz).
+- Over the 2.4 GHz receiver, polling tops out at 4000 Hz. Selecting 8000 Hz sets 8 kHz wired and 4 kHz wireless.
+- Settings are saved on the mouse (3 onboard slots), so they persist on other PCs too.
+- The DPI button is handled inside the mouse, so it can't be remapped in software.
+
+## Resource use
+
+- **Idle:** the service sleeps until something happens (input, a config change, a mouse plugged in or out,
+  a focus change). It uses no CPU while idle, and a mouse whose active profile has no button remaps isn't
+  touched at all.
+- **With button remaps active**, every movement report passes through the service: about 1.7% of one CPU
+  core while an 8 kHz mouse moves continuously (about 0.2% at 1 kHz), and nothing when it's still. Nearly all
+  of that is the kernel waking the service once per report, which any remapper pays. Reports aren't batched,
+  because batching would add input lag.
+- **Profile changes** take effect in under 0.1 s.
+
+## Notes and limits
+
+- When a profile remaps buttons, the daemon grabs the mouse and re-emits its events through a
+  virtual device called `MouseForge: <name>`. Pointer settings are copied onto that device
+  automatically. If no button is remapped, the mouse isn't touched at all. At 8 kHz the
+  daemon uses a little CPU; at 1 kHz it's negligible.
+- Remapping needs your user in the `input` group (you already are) and write access to `/dev/uinput`
+  (handled by the udev rule).
+- On GNOME, pointer settings apply to all mice; this is a GNOME limitation.
+- Daemon logs: `journalctl --user -u mouseforge-remap -f`.
+
+## Layout
+
+```
+mouseforge/
+  cli.py                command-line interface
+  devices.py            auto-detection (groups evdev + hidraw nodes per physical mouse)
+  profiles.py           profile storage, sharing, active profile, cycling
+  autoswitch.py         per-app rules and the KWin focus script
+  focus.py              focused-window watchers (KDE, Hyprland, Sway, X11)
+  conflicts.py          detecting other remappers that hold the mouse
+  hzmeter.py            live polling-rate measurement
+  doctor.py             setup check
+  vendors.py            which driver each brand needs
+  watch.py              inotify, so the service sleeps until something changes
+  autostart.py, paths.py, settings.py
+  backends/             hardware: glorious_core2, openrazer, ratbag, rivalcfg (+ hidraw ioctls)
+                        pointer: desktop.py (KDE, GNOME family, Hyprland, Sway, X11)
+  remap/                actions.py (action types, macro syntax), daemon.py (evdev → uinput service)
+  gui/                  window, theme, sidebar, dialogs, tester, tray, battery
+data/                   systemd user unit, udev rule, desktop entry, AppStream metadata
+packaging/aur/          PKGBUILDs for mouseforge and mouseforge-git
+tests/                  test suites (run_all.sh) and fakes
+tools/                  screenshot generator, fake OpenRazer daemon
+```
+
+## Development
+
+Screenshots are generated from demo data (simulated mice, demo profiles), so they never contain
+anyone's real setup:
+
+```bash
+python3 tools/screenshots.py      # writes docs/screenshots/*.png
+```
+
+`tools/fake_openrazer.py` is a minimal stand-in for the OpenRazer daemon, for working on the Razer
+backend without Razer hardware.
+
+Tests are plain Python scripts that use throwaway config folders and virtual input devices, so they
+never touch your setup:
+
+```bash
+tests/run_all.sh            # every suite
+tests/run_all.sh --bench    # plus the remap service's CPU use at 8 kHz
+```
+
+They need your user in the `input` group, a writable `/dev/uinput` (both set up by `install.sh`) and a
+desktop session (D-Bus).
+
+## Licence
+
+MouseForge is free software under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE).
+The Glorious CORE 2 protocol details come from the community reverse-engineering work in
+[OpenMouse-Project/mouse-protocol](https://github.com/OpenMouse-Project/mouse-protocol).

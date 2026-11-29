@@ -1,0 +1,135 @@
+"""Setup checker: what works, what doesn't, and the exact command to fix it."""
+
+from __future__ import annotations
+
+import grp
+import os
+import shutil
+import subprocess
+from dataclasses import dataclass
+
+from . import devices, focus, vendors
+
+OK, WARN, FAIL, INFO = "ok", "warn", "fail", "info"
+SERVICE = "mouseforge-remap.service"
+
+
+@dataclass
+class Check:
+    status: str
+    title: str
+    detail: str = ""
+    fix: str = ""
+
+
+def _run(cmd) -> str:
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def _in_group(name: str) -> bool:
+    try:
+        gid = grp.getgrnam(name).gr_gid
+    except KeyError:
+        return False
+    return gid in os.getgroups()
+
+
+def system_checks() -> list[Check]:
+    out: list[Check] = []
+    if _in_group("input"):
+        out.append(Check(OK, "Can read mouse input (input group)"))
+    else:
+        out.append(Check(FAIL, "Not in the 'input' group", "Button remapping can't read the mouse.",
+                         "sudo usermod -aG input $USER   # then log out and back in"))
+    if os.access("/dev/uinput", os.W_OK):
+        out.append(Check(OK, "Can create the virtual remap mouse (/dev/uinput)"))
+    else:
+        out.append(Check(FAIL, "/dev/uinput isn't writable", "Button remapping needs it.",
+                         "run ./install.sh (installs the udev rule)"))
+    state = _run(["systemctl", "--user", "is-active", SERVICE]) or "unknown"
+    if state == "active":
+        out.append(Check(OK, "MouseForge service running"))
+    else:
+        out.append(Check(WARN, f"MouseForge service is {state}",
+                         "Needed for button remapping, per-app switching and restoring settings at login.",
+                         f"systemctl --user enable --now {SERVICE}"))
+
+    kind = focus.session_kind()
+    ok, why = focus.support()
+    out.append(Check(OK if ok else INFO, f"Per-app profile switching: {'available' if ok else 'unavailable'}", why,
+                     "install xprop (Arch: xorg-xprop, Debian/Ubuntu: x11-utils, Fedora: xprop)"
+                     if kind == "x11" and not ok else ""))
+    # Compositors whose session variables must reach systemd for the service to talk to them
+    env_var = {"hyprland": "HYPRLAND_INSTANCE_SIGNATURE", "sway": "SWAYSOCK"}.get(kind)
+    if env_var and env_var not in _run(["systemctl", "--user", "show-environment"]):
+        out.append(Check(WARN, f"The service can't see your {kind.capitalize()} session",
+                         f"{env_var} isn't in the systemd user environment, so the service can't switch "
+                         "profiles per app or restore pointer settings at login.",
+                         "add to your compositor config:  exec-once = dbus-update-activation-environment "
+                         "--systemd --all" if kind == "hyprland" else
+                         "add to your sway config:  exec dbus-update-activation-environment --systemd --all"))
+    if os.path.exists("/usr/bin/ratbagd") or shutil.which("ratbagd"):
+        on_demand = os.path.exists("/usr/share/dbus-1/system-services/org.freedesktop.ratbag1.service")
+        if not on_demand and _run(["systemctl", "is-active", "ratbagd"]) != "active":
+            out.append(Check(WARN, "libratbag is installed but ratbagd isn't running",
+                             "Mice supported by libratbag won't get hardware settings.",
+                             "sudo systemctl enable --now ratbagd"))
+    if vendors.tool_installed("openrazer") and "org.razer" not in _run(
+            ["busctl", "--user", "list", "--no-legend"]):
+        out.append(Check(WARN, "OpenRazer is installed but its daemon isn't running", "",
+                         "systemctl --user enable --now openrazer-daemon"))
+    return out
+
+
+def mouse_checks(mouse, ctx) -> list[Check]:
+    from . import conflicts
+    out: list[Check] = []
+    who = conflicts.grabber_of(mouse)
+    if who:
+        out.append(Check(WARN, f"{who} has exclusive control of this mouse",
+                         "While it does, MouseForge's button remaps can't run on this mouse, and the tester has "
+                         "to read through that program's virtual device. Hardware settings, pointer settings and "
+                         "profiles still work.",
+                         "stop it, or remove this mouse from its configuration "
+                         "(for xremap: drop the --mouse / --device option for it)"))
+    if ctx.hardware:
+        probs = ctx.hardware.problems()
+        if probs:
+            out.append(Check(FAIL, f"Hardware settings via {ctx.hardware.description}: blocked", probs[0]))
+        else:
+            out.append(Check(OK, f"Hardware settings via {ctx.hardware.description}",
+                             ", ".join(c.label for c in ctx.hardware.capabilities())))
+    else:
+        adv = ctx.advice or vendors.advice(mouse)
+        missing = [t for t in adv["tools"] if not t["installed"]]
+        if missing:
+            t = missing[0]
+            out.append(Check(WARN, f"{adv['vendor']} mouse: hardware settings need {t['tool'].name}",
+                             f"{t['tool'].name} is {t['tool'].what}.", t["command"]))
+        elif adv["tools"]:
+            names = " / ".join(t["tool"].name for t in adv["tools"])
+            out.append(Check(INFO, f"{adv['vendor']} mouse: {names} installed but doesn't support this model",
+                             "DPI and polling rate can't be changed from Linux for this one yet."))
+        else:
+            out.append(Check(INFO, f"{adv['vendor']} mouse: no Linux hardware driver",
+                             adv["note"] or "DPI and polling rate stay as set on the mouse."))
+    if ctx.pointer:
+        out.append(Check(OK, f"Pointer settings via {ctx.pointer.description}"))
+    else:
+        out.append(Check(INFO, "Pointer settings unavailable on this desktop"))
+    if who:
+        out.append(Check(INFO, f"Button remapping: unavailable while {who.split(' (')[0]} holds the mouse"))
+    else:
+        out.append(Check(OK, f"Button remapping: {len(mouse.buttons)} inputs"))
+    return out
+
+
+def run_all():
+    from .backends import context_for
+    report = [("System", system_checks())]
+    for m in devices.detect():
+        report.append((f"{m.name} ({m.id})", mouse_checks(m, context_for(m))))
+    return report

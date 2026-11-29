@@ -1,0 +1,284 @@
+"""Dialog for choosing what a mouse button does."""
+
+from __future__ import annotations
+
+import html
+
+from PyQt6.QtCore import Qt
+from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
+                             QPlainTextEdit, QPushButton, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
+
+from ..remap import actions
+
+
+class KeyRecorder(QLineEdit):
+    """Type a shortcut like ctrl+shift+t, or press Record and hit the keys.
+
+    Recording uses the native scan code (evdev code + 8 on Linux) so any key, media keys
+    included, maps exactly to its evdev name.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.setPlaceholderText("e.g. ctrl+c, super+e, playpause, f13")
+        self.recording = False
+        self._down: list[int] = []
+        self._combo: list[int] = []
+
+    def start(self):
+        self.recording = True
+        self._down, self._combo = [], []
+        self.setText("")
+        self.setPlaceholderText("Press the key combination…")
+        self.setFocus()
+        self.grabKeyboard()
+
+    def _stop(self):
+        self.recording = False
+        self.releaseKeyboard()
+        self.setPlaceholderText("e.g. ctrl+c, super+e, playpause, f13")
+
+    def keyPressEvent(self, e):
+        if not self.recording:
+            return super().keyPressEvent(e)
+        code = e.nativeScanCode() - 8
+        if code > 0 and not e.isAutoRepeat():
+            if code not in self._down:
+                self._down.append(code)
+            if code not in self._combo:
+                self._combo.append(code)
+            self.setText(actions.shortcut_text(self._names(self._combo)))
+
+    def keyReleaseEvent(self, e):
+        if not self.recording:
+            return super().keyReleaseEvent(e)
+        if e.isAutoRepeat():
+            return
+        code = e.nativeScanCode() - 8
+        if code in self._down:
+            self._down.remove(code)
+        if not self._down and self._combo:
+            names = self._names(self._combo)
+            mods = [n for n in names if n in actions._MODS]
+            rest = [n for n in names if n not in actions._MODS]
+            self.setText(actions.shortcut_text(mods + rest))
+            self._stop()
+
+    @staticmethod
+    def _names(codes):
+        from evdev import ecodes
+        out = []
+        for c in codes:
+            n = ecodes.KEY.get(c, f"KEY_{c}")
+            out.append(n[0] if isinstance(n, list) else n)
+        return out
+
+
+class ActionDialog(QDialog):
+    def __init__(self, parent, input_label: str, action: dict | None, profile_names: list[str], dpi_stages: int,
+                 in_layer: bool = False):
+        super().__init__(parent)
+        self.setWindowTitle(f"Remap: {input_label}")
+        self.setMinimumWidth(460)
+        action = action or {"type": "default"}
+        v = QVBoxLayout(self)
+        form = QFormLayout()
+        self.type = QComboBox()
+        types = [t for t in actions.ACTION_TYPES
+                 if (t[0] != "dpi" or dpi_stages) and not (t[0] == "layer" and in_layer)]
+        for key, label in types:
+            self.type.addItem(label, key)
+        form.addRow("Action", self.type)
+        v.addLayout(form)
+
+        self.stack = QStackedWidget()
+        self.pages = {}
+
+        def page(key, w=None):
+            if w is None:
+                w = QWidget()
+            self.pages[key] = self.stack.addWidget(w)
+            return w
+
+        page("default", QLabel("The button behaves normally."))
+        page("disabled", QLabel("The button does nothing."))
+
+        self.btn = QComboBox()
+        for k, label in actions.MOUSE_BUTTONS:
+            self.btn.addItem(label, k)
+        w = QWidget(); f = QFormLayout(w); f.addRow("Acts as", self.btn); page("button", w)
+
+        w = QWidget(); f = QFormLayout(w)
+        row = QHBoxLayout()
+        self.keys = KeyRecorder()
+        rec = QPushButton("Record")
+        rec.clicked.connect(self.keys.start)
+        row.addWidget(self.keys, 1)
+        row.addWidget(rec)
+        f.addRow("Shortcut", row)
+        self.keys_err = QLabel("")
+        self.keys_err.setStyleSheet("color: #d33;")
+        f.addRow("", self.keys_err)
+        page("keys", w)
+
+        self.scroll = QComboBox()
+        for k, label in actions.SCROLL_DIRS:
+            self.scroll.addItem(label, k)
+        w = QWidget(); f = QFormLayout(w); f.addRow("Direction", self.scroll); page("scroll", w)
+
+        self.command = QLineEdit()
+        self.command.setPlaceholderText("e.g. spectacle -r   or   playerctl play-pause")
+        w = QWidget(); f = QFormLayout(w); f.addRow("Command", self.command)
+        f.addRow("", QLabel("<small>Runs through the shell on button press.</small>"))
+        page("command", w)
+
+        self.prof = QComboBox()
+        self.prof.addItem("Next profile", "next")
+        self.prof.addItem("Previous profile", "prev")
+        for n in profile_names:
+            self.prof.addItem(f"Profile: {n}", n)
+        w = QWidget(); f = QFormLayout(w); f.addRow("Switch to", self.prof); page("profile", w)
+
+        self.dpi = QComboBox()
+        self.dpi.addItem("Next stage (cycle)", "next")
+        self.dpi.addItem("Previous stage", "prev")
+        for i in range(1, dpi_stages + 1):
+            self.dpi.addItem(f"Stage {i}", str(i))
+        w = QWidget(); f = QFormLayout(w); f.addRow("DPI", self.dpi)
+        f.addRow("", QLabel("<small>Changes the stage on the mouse itself (hardware driver).</small>"))
+        page("dpi", w)
+
+        # sniper
+        self.sniper = QSpinBox()
+        self.sniper.setRange(5, 95)
+        self.sniper.setSingleStep(5)
+        self.sniper.setSuffix(" %")
+        self.sniper.setValue(30)
+        w = QWidget(); f = QFormLayout(w); f.addRow("Pointer speed while held", self.sniper)
+        hint = QLabel("<small>Slows the pointer instantly while the button is held, for precise aiming. "
+                      "Works on every desktop and doesn't touch the mouse's DPI.</small>")
+        hint.setWordWrap(True)
+        f.addRow("", hint)
+        page("sniper", w)
+
+        # macro
+        w = QWidget(); f = QFormLayout(w)
+        self.macro_preset = QComboBox()
+        self.macro_preset.addItem("Start from a preset…", None)
+        for label, mode, text in actions.MACRO_PRESETS:
+            self.macro_preset.addItem(label, (mode, text))
+        self.macro_preset.activated.connect(self._apply_preset)
+        f.addRow("Preset", self.macro_preset)
+        self.macro_mode = QComboBox()
+        for k, label in actions.MACRO_MODES:
+            self.macro_mode.addItem(label, k)
+        f.addRow("Mode", self.macro_mode)
+        self.macro = QPlainTextEdit()
+        self.macro.setPlaceholderText("ctrl+c, wait 50, click left, hold shift, a, release shift")
+        self.macro.setFixedHeight(84)
+        self.macro.textChanged.connect(self._check_macro)
+        f.addRow("Steps", self.macro)
+        self.macro_info = QLabel()
+        self.macro_info.setWordWrap(True)
+        self.macro_info.setTextFormat(Qt.TextFormat.RichText)
+        f.addRow(self.macro_info)   # full width
+        page("macro", w)
+        self._check_macro()
+
+        page("layer", QLabel("While this button is held, the other buttons use their <b>shift layer</b> "
+                             "mappings.<br>Edit them on the Buttons tab under <b>While shift is held</b>.",
+                             textFormat=Qt.TextFormat.RichText, wordWrap=True))
+
+        v.addWidget(self.stack)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(self._accept)
+        bb.rejected.connect(self.reject)
+        v.addWidget(bb)
+
+        self.type.currentIndexChanged.connect(lambda: self.stack.setCurrentIndex(self.pages[self.type.currentData()]))
+        self._load(action)
+        self.result_action = None
+
+    def _select(self, combo, value):
+        i = combo.findData(value)
+        if i >= 0:
+            combo.setCurrentIndex(i)
+
+    def _load(self, a):
+        t = a.get("type", "default")
+        self._select(self.type, t)
+        self.stack.setCurrentIndex(self.pages.get(t, 0))
+        if t == "button":
+            self._select(self.btn, a.get("button"))
+        elif t == "keys":
+            self.keys.setText(actions.shortcut_text(a.get("keys", [])))
+        elif t == "scroll":
+            self._select(self.scroll, a.get("direction"))
+        elif t == "command":
+            self.command.setText(a.get("command", ""))
+        elif t == "profile":
+            self._select(self.prof, a.get("target", "next"))
+        elif t == "dpi":
+            self._select(self.dpi, str(a.get("target", "next")))
+        elif t == "sniper":
+            self.sniper.setValue(round(float(a.get("factor", 0.3)) * 100))
+        elif t == "macro":
+            self._select(self.macro_mode, a.get("mode", "once"))
+            self.macro.setPlainText(actions.format_macro(a.get("steps", [])))
+
+    def _apply_preset(self, _idx):
+        data = self.macro_preset.currentData()
+        if data:
+            mode, text = data
+            self._select(self.macro_mode, mode)
+            self.macro.setPlainText(text)
+
+    def _check_macro(self):
+        text = self.macro.toPlainText().strip()
+        if not text:
+            self.macro_info.setText("<small>Comma-separated steps: a key or shortcut (<code>ctrl+c</code>), "
+                                    "<code>click left</code>, <code>wait 50</code> (ms), <code>hold shift</code> "
+                                    "/ <code>release shift</code>.</small>")
+            return None
+        try:
+            steps = actions.parse_macro(text)
+        except ValueError as e:
+            self.macro_info.setText(f"<span style='color:#da4453'>{html.escape(str(e))}</span>")
+            return None
+        total = sum(st["ms"] for st in steps if st["op"] == "wait")
+        self.macro_info.setText(f"<small>✓ {len(steps)} step(s), {total} ms of waits per run.</small>")
+        return steps
+
+    def _accept(self):
+        t = self.type.currentData()
+        if t in ("default", "disabled"):
+            a = {"type": t}
+        elif t == "button":
+            a = {"type": "button", "button": self.btn.currentData()}
+        elif t == "keys":
+            try:
+                a = {"type": "keys", "keys": actions.parse_shortcut(self.keys.text())}
+            except ValueError as e:
+                self.keys_err.setText(str(e))
+                return
+        elif t == "scroll":
+            a = {"type": "scroll", "direction": self.scroll.currentData()}
+        elif t == "command":
+            if not self.command.text().strip():
+                return
+            a = {"type": "command", "command": self.command.text().strip()}
+        elif t == "profile":
+            a = {"type": "profile", "target": self.prof.currentData()}
+        elif t == "sniper":
+            a = {"type": "sniper", "factor": round(self.sniper.value() / 100, 2)}
+        elif t == "macro":
+            steps = self._check_macro()
+            if not steps:
+                return
+            a = {"type": "macro", "mode": self.macro_mode.currentData(), "steps": steps}
+        elif t == "layer":
+            a = {"type": "layer"}
+        else:
+            a = {"type": "dpi", "target": self.dpi.currentData()}
+        self.result_action = a
+        self.accept()

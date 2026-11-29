@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.stuartw_source.mouseforge</id>
+  <launchable type="desktop-id">mouseforge.desktop</launchable>
+  <name>MouseForge</name>
+  <summary>Configure any mouse on Linux</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.stuartw_source">
+    <name>StuartW-Source</name>
+  </developer>
+  <description>
+    <p>
+      One app for every mouse setting: DPI stages, polling rate, lighting, debounce, pointer sensitivity
+      and acceleration, button remapping with macros, a sniper button and a shift layer, battery
+      monitoring, and profiles that switch automatically per application.
+    </p>
+    <p>
+      MouseForge detects the connected mouse and shows only the settings it supports, using a built-in
+      Glorious driver, OpenRazer, libratbag or rivalcfg for hardware settings, and works with KDE Plasma,
+      GNOME, Cinnamon, Hyprland, Sway and X11 desktops.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/StuartW-Source/mouseforge</url>
+  <url type="bugtracker">https://github.com/StuartW-Source/mouseforge/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/StuartW-Source/mouseforge/main/docs/screenshots/performance.png</image>
+      <caption>DPI stages and polling rate</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/StuartW-Source/mouseforge/main/docs/screenshots/buttons.png</image>
+      <caption>Button remapping</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-11-29"/>
+  </releases>
+</component>

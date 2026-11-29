@@ -1,0 +1,8 @@
+# MouseForge: let the logged-in user talk to supported mice and create the virtual remap device.
+# Installed to /etc/udev/rules.d/ by install.sh
+
+# Glorious CORE 2 generation (Model D 2 PRO / O 2 PRO 4K/8K): vendor config interface (hidraw)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="258a", ATTRS{idProduct}=="2036|201c|201b", TAG+="uaccess"
+
+# uinput, used by the button-remap daemon to create its virtual mouse
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
