@@ -1,6 +1,6 @@
 pkgbase = mouseforge-git
 	pkgdesc = Configure any mouse on Linux: DPI, polling rate, lighting, sensitivity, button remapping, macros and per-app profiles (git version)
-	pkgver = 1.0.0.r0.g0000000
+	pkgver = 1.0.0.r0.g3bc2fd6
 	pkgrel = 1
 	url = https://github.com/StuartW-Source/mouseforge
 	install = mouseforge.install

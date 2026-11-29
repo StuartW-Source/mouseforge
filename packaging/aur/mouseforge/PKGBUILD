@@ -16,7 +16,7 @@ optdepends=('libratbag: hardware settings for Logitech, ASUS ROG, Roccat, many S
             'xorg-xprop: per-app profiles on X11 desktops')
 install=mouseforge.install
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('9dbda9f3470901406232fe8f218d8defa5eb52457d7573e593307a40ea146ccd')
 
 build() {
   cd "$pkgname-$pkgver"
