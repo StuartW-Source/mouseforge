@@ -267,8 +267,11 @@ class Ratbag(Backend):
                     r = _Obj(self.bus, rp, IF_RES)
                     if i < len(stages):
                         cur = r.get_variant("Resolution")
+                        while cur.get_type_string() == "v":   # ratbagd declares Resolution as 'v'
+                            cur = cur.get_variant()
                         dpi = stages[i]["dpi"]
-                        v = GLib.Variant("(uu)", (dpi, dpi)) if cur.get_type_string() == "(uu)" else GLib.Variant("u", dpi)
+                        inner = GLib.Variant("(uu)", (dpi, dpi)) if cur.get_type_string() == "(uu)" else GLib.Variant("u", dpi)
+                        v = GLib.Variant("v", inner)
                         try:
                             r.set("IsDisabled", GLib.Variant("b", False))
                         except Exception:

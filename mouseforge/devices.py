@@ -8,6 +8,7 @@ app deals with one `Mouse` object per physical device.
 
 from __future__ import annotations
 
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -72,6 +73,36 @@ def _usb_parent(path: Path) -> Path | None:
             return p
         p = p.parent
     return None
+
+
+_HID_DIR = re.compile(r"^[0-9A-Fa-f]{4}:([0-9A-Fa-f]{4}):([0-9A-Fa-f]{4})\.[0-9A-Fa-f]+$")
+
+
+def _group_root(path: Path) -> tuple[Path | None, int | None, int | None]:
+    """The physical device a node belongs to: (sysfs dir, vendor, product).
+
+    Normally that is the USB device. Wireless receivers that fan out one HID device per paired
+    mouse (Logitech Unifying/Lightspeed via hid-logitech-dj) are the exception: the mouse sits in
+    a child HID device whose product ID is the mouse's own, not the receiver's, and that is the ID
+    libratbag and the other backends know it by.
+    """
+    usb = _usb_parent(path)
+    if usb is None:
+        return None, None, None
+    try:
+        usb_pid = int(_read(usb / "idProduct", "0"), 16)
+    except ValueError:
+        usb_pid = None
+    p = path.resolve()
+    while p != usb and p != p.parent:
+        m = _HID_DIR.match(p.name)
+        if m:
+            vid, pid = int(m.group(1), 16), int(m.group(2), 16)
+            if pid != usb_pid and _HID_DIR.match(p.parent.name):
+                return p, vid, pid     # child of a receiver's HID device
+            break
+        p = p.parent
+    return usb, None, None
 
 
 @dataclass
@@ -180,7 +211,9 @@ def detect(include_keyboards: bool = False) -> list[Mouse]:
     for node, devpath, bus, vid, pid, uniq in _event_nodes():
         if _is_virtual(devpath):
             continue  # skip our own uinput device and other virtual devices
-        usb = _usb_parent(devpath)
+        usb, cvid, cpid = _group_root(devpath)
+        if cpid is not None:
+            vid, pid = cvid, cpid
         key = str(usb) if usb else f"{bus}:{vid:04x}:{pid:04x}:{uniq or node.name}"
         m = groups.get(key)
         if m is None:
@@ -197,7 +230,7 @@ def detect(include_keyboards: bool = False) -> list[Mouse]:
     if SYS_HIDRAW.exists():
         for hr in sorted(SYS_HIDRAW.glob("hidraw*")):
             dev = hr / "device"
-            usb = _usb_parent(dev)
+            usb, _v, _p = _group_root(dev)
             iface = None
             try:
                 iface = int(_read(dev.resolve().parent / "bInterfaceNumber", ""), 16)

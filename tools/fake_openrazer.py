@@ -54,5 +54,7 @@ def on_bus(conn, name):
     conn.register_object("/org/razer", Gio.DBusNodeInfo.new_for_xml(ROOT_XML).interfaces[0], root_call, None, None)
     for i in Gio.DBusNodeInfo.new_for_xml(DEV_XML).interfaces:
         conn.register_object("/org/razer/device/FAKE123", i, dev_call, None, None)
-Gio.bus_own_name(Gio.BusType.SESSION, "org.razer", 0, on_bus, lambda *a: print("ready", flush=True), None)
-GLib.MainLoop().run()
+loop = GLib.MainLoop()
+Gio.bus_own_name(Gio.BusType.SESSION, "org.razer", Gio.BusNameOwnerFlags.DO_NOT_QUEUE, on_bus,
+                 lambda *a: print("ready", flush=True), lambda *a: (print("taken", flush=True), loop.quit()))
+loop.run()
