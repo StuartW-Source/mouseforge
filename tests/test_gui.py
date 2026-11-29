@@ -52,8 +52,9 @@ try:
     pump(1.5)
     tabs = lambda: [w.tabs.tabText(i) for i in range(w.tabs.count())]  # noqa: E731
     n_real = len(real())
-    check("real mouse first: no Lighting page, has Advanced", "Lighting" not in tabs() and "Advanced" in tabs(),
-          tabs())
+    if n_real:   # CI runners have no mice; the simulated ones are then listed first
+        check("real mouse first: no Lighting page, has Advanced", "Lighting" not in tabs() and "Advanced" in tabs(),
+              tabs())
     check("page title follows the sidebar", w.page_title.text() == tabs()[w.tabs.currentIndex()])
     w.tabs.setCurrentIndex(tabs().index("Buttons")); pump(0.1)
     check("switching page updates the title", w.page_title.text() == "Buttons")

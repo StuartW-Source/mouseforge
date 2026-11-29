@@ -27,8 +27,10 @@ jobs:
           QT_QPA_PLATFORM: offscreen
         run: |
           cd tests
+          failed=""
           for t in test_desktops test_rivalcfg test_openrazer test_gui test_edges; do
             echo "::group::$t"
-            dbus-run-session -- python -u "$t.py"
+            dbus-run-session -- python -u "$t.py" || failed="$failed $t"
             echo "::endgroup::"
           done
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
