@@ -342,6 +342,10 @@ tests/run_all.sh --bench    # plus the remap service's CPU use at 8 kHz
 They need your user in the `input` group, a writable `/dev/uinput` (both set up by `install.sh`) and a
 desktop session (D-Bus).
 
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md) for what's planned next.
+
 ## Licence
 
 MouseForge is free software under the GNU General Public License v3.0 or later; see [LICENSE](LICENSE).

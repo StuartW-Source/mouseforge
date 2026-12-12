@@ -35,6 +35,18 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-12-12">
+      <description>
+        <p>Works with more mice and desktops:</p>
+        <ul>
+          <li>Remap any button, including buttons 9 and up and MMO side buttons that send keys</li>
+          <li>Sensitivity and scroll multipliers that work on any desktop</li>
+          <li>Scroll by holding a button, for trackballs</li>
+          <li>Logitech MX and office mice through Solaar; Bluetooth LE mice detected</li>
+          <li>DPI control for current SteelSeries mice; Razer side lighting zones</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.0.2" date="2026-11-29">
       <description><p>Detects Logitech mice connected through a wireless receiver and fixes DPI changes through libratbag.</p></description>
     </release>
