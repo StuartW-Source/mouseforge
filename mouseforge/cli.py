@@ -210,6 +210,8 @@ def cmd_map(args):
             action = actions.parse_cli_action(args.action)
         except ValueError as e:
             sys.exit(f"error: {e}")
+    if action["type"] in ("gesture", "sniper", "layer") and src.startswith("WHEEL_"):
+        sys.exit(f"{action['type']} needs a button you can hold, not a wheel direction")
     name = _profile_for_edit(m)
     if app:
         return _map_for_app(m, name, src, action, app, "title" if args.title else "class")
@@ -594,7 +596,8 @@ def build_parser():
                        description="ACTION: default | disabled | button:middle | keys:ctrl+c | scroll:up | "
                                    "command:'konsole' | profile:next | profile:NAME | dpi:next | dpi:prev | dpi:2 | "
                                    "sniper:30 | layer | macro:'ctrl+c, wait 50, click left' | "
-                                   "macro-repeat:'click left, wait 40' (rapid-fire) | macro-toggle:'hold w, wait 1000'")
+                                   "macro-repeat:'click left, wait 40' (rapid-fire) | macro-toggle:'hold w, wait 1000' | "
+                                   "gesture:kde | gesture:media | gesture:'up=keys:meta+w; down=keys:meta+d; tap=default'")
     s.add_argument("button", help="BTN_SIDE, BTN_EXTRA, BTN_MIDDLE, WHEEL_LEFT... (or back/forward/middle)")
     s.add_argument("action")
     s.add_argument("--shift", action="store_true", help="map it in the shift layer (used while a 'layer' button is held)")

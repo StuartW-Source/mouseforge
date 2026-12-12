@@ -119,6 +119,7 @@ class Session:
         self.macros: dict[str, "MacroRunner"] = {}
         self.snipers: dict[str, float] = {}         # source -> slow-down factor while held
         self.sniper_acc = {REL_X: 0.0, REL_Y: 0.0}  # sub-pixel remainders while sniping
+        self.gestures: dict[str, list[int]] = {}    # source -> [dx, dy] moved while its gesture button is held
         self.layer = 0
         self.set_map(profile.get("buttons", {}), profile.get("buttons_shift", {}))
         self.set_motion(profile.get("motion"))
@@ -177,6 +178,7 @@ class Session:
         self.held.clear()
         self.pressed.clear()
         self.snipers.clear()
+        self.gestures.clear()
         self.layer = 0
         try:
             os.write(self.ui_fd, out)
@@ -253,7 +255,8 @@ class Session:
         """Translate one batch of raw input_event structs and forward it to the virtual device."""
         types = data[16::EV_SIZE]          # low byte of each event's type
         if not (self.watched and _TYPE_KEY in types) and not (
-                (self.snipers or self.wheel_v or self.wheel_h or self.scaling) and _TYPE_REL in types):
+                (self.snipers or self.gestures or self.wheel_v or self.wheel_h or self.scaling)
+                and _TYPE_REL in types):
             os.write(self.ui_fd, data)     # fast path: nothing to translate in this batch
             return
         out = self.out = bytearray()
@@ -281,6 +284,11 @@ class Session:
                     out += raw                   # autorepeat of an unmapped press
                 continue
             if t == EV_REL:
+                if self.gestures and c in (REL_X, REL_Y):   # gesture held: the pointer stays put
+                    i = 0 if c == REL_X else 1
+                    for g in self.gestures.values():
+                        g[i] += v
+                    continue
                 if factor != 1.0 and c in (REL_X, REL_Y):
                     acc = self.sniper_acc[c] + v * factor
                     whole = int(acc)
@@ -333,6 +341,12 @@ class Session:
                 self.snipers.pop(src, None)
                 if not self.snipers:
                     self.sniper_acc = {REL_X: 0.0, REL_Y: 0.0}
+        elif t == "gesture":
+            if value:
+                self.gestures[src] = [0, 0]
+            elif src in self.gestures:
+                dx, dy = self.gestures.pop(src)
+                self._finish_gesture(src, action, dx, dy)
         elif t == "macro":
             mode = action.get("mode", "once")
             running = self.macros.get(src)
@@ -390,6 +404,30 @@ class Session:
         elif t == "dpi" and value:
             target = str(action.get("target", "next"))
             self.worker(lambda: _change_dpi(self.mouse, target))
+
+
+    def _finish_gesture(self, src: str, action: dict, dx: int, dy: int):
+        """Released: run the action for the swipe direction, or the tap action if it barely moved."""
+        from .actions import gesture_direction
+        d = gesture_direction(dx, dy, int(action.get("threshold", GESTURE_THRESHOLD)))
+        sub = action.get(d or "tap")
+        if d:
+            log.debug("%s: gesture %s (%d, %d)", self.mouse.name, d, dx, dy)
+        if sub is None and not d:   # plain click: the button's normal job
+            code = devices.code_of(src)
+            if code is not None and src.startswith(("BTN_", "KEY_")):
+                self._emit(EV_KEY, code, 1); self._syn()
+                self._emit(EV_KEY, code, 0); self._syn()
+            return
+        if not sub or sub.get("type") in GESTURE_EXCLUDED:
+            return
+        key = f"{src}:{d or 'tap'}"
+        self._do(key, sub, 1)
+        self._do(key, sub, 0)
+
+
+GESTURE_THRESHOLD = 60                      # counts of travel before a press counts as a swipe
+GESTURE_EXCLUDED = {"gesture", "layer", "sniper", "default"}
 
 
 class MacroRunner(threading.Thread):

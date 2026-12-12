@@ -1144,7 +1144,8 @@ class MainWindow(QMainWindow):
             rule = self.app_rules[self.editing_app]
             base = self.buttons_map.get(code)
             dlg = ActionDialog(self, f"{label} in {rule['pattern']}", rule["buttons"].get(code, base),
-                               profiles.list_profiles(self.ctx.mouse.id), stages, in_layer=True)
+                               profiles.list_profiles(self.ctx.mouse.id), stages, in_layer=True,
+                               holdable=not code.startswith("WHEEL_"))
             if dlg.exec() and dlg.result_action is not None:
                 a = dlg.result_action
                 if a == base or (a["type"] == "default" and not base):
@@ -1157,7 +1158,7 @@ class MainWindow(QMainWindow):
         target = self.shift_map if self.editing_shift else self.buttons_map
         title = f"{label} (while shift is held)" if self.editing_shift else label
         dlg = ActionDialog(self, title, target.get(code), profiles.list_profiles(self.ctx.mouse.id), stages,
-                           in_layer=self.editing_shift)
+                           in_layer=self.editing_shift, holdable=not code.startswith("WHEEL_"))
         if dlg.exec() and dlg.result_action is not None:
             a = dlg.result_action
             if a["type"] == "default":

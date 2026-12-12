@@ -76,16 +76,20 @@ class KeyRecorder(QLineEdit):
 
 class ActionDialog(QDialog):
     def __init__(self, parent, input_label: str, action: dict | None, profile_names: list[str], dpi_stages: int,
-                 in_layer: bool = False):
+                 in_layer: bool = False, holdable: bool = True, nested: bool = False):
+        """holdable=False for wheel directions (no sniper/layer/gesture); nested=True for a gesture's parts."""
         super().__init__(parent)
+        self._profiles, self._stages = profile_names, dpi_stages
         self.setWindowTitle(f"Remap: {input_label}")
         self.setMinimumWidth(460)
         action = action or {"type": "default"}
         v = QVBoxLayout(self)
         form = QFormLayout()
         self.type = QComboBox()
+        hold_only = {"sniper", "layer", "gesture"}
         types = [t for t in actions.ACTION_TYPES
-                 if (t[0] != "dpi" or dpi_stages) and not (t[0] == "layer" and in_layer)]
+                 if (t[0] != "dpi" or dpi_stages) and not (t[0] == "layer" and in_layer)
+                 and not ((nested or not holdable) and t[0] in hold_only)]
         for key, label in types:
             self.type.addItem(label, key)
         form.addRow("Action", self.type)
@@ -189,6 +193,33 @@ class ActionDialog(QDialog):
                              "mappings.<br>Edit them on the Buttons tab under <b>While shift is held</b>.",
                              textFormat=Qt.TextFormat.RichText, wordWrap=True))
 
+        # gestures
+        w = QWidget(); f = QFormLayout(w)
+        self.gesture_preset = QComboBox()
+        self.gesture_preset.addItem("Start from a preset…", None)
+        self.gesture_preset.addItem("Desktop: overview, show desktop, switch desktops (KDE Plasma)", "kde")
+        self.gesture_preset.addItem("Media: volume, tracks, play/pause", "media")
+        self.gesture_preset.activated.connect(self._apply_gesture_preset)
+        f.addRow("Preset", self.gesture_preset)
+        self.gesture = {}
+        self.gesture_labels = {}
+        for d, label in actions.GESTURE_DIRS:
+            row = QHBoxLayout()
+            lab = QLabel()
+            lab.setMinimumWidth(200)
+            setb = QPushButton("Set…")
+            setb.clicked.connect(lambda _=False, d=d: self._edit_gesture_part(d))
+            row.addWidget(lab, 1)
+            row.addWidget(setb)
+            self.gesture_labels[d] = lab
+            f.addRow(label, row)
+        hint = QLabel("<small>Hold the button and move the mouse, then let go. The pointer stays still while "
+                      "it's held. A press without moving does the click action.</small>")
+        hint.setWordWrap(True)
+        f.addRow(hint)
+        page("gesture", w)
+        self._show_gesture()
+
         v.addWidget(self.stack)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self._accept)
@@ -225,6 +256,32 @@ class ActionDialog(QDialog):
         elif t == "macro":
             self._select(self.macro_mode, a.get("mode", "once"))
             self.macro.setPlainText(actions.format_macro(a.get("steps", [])))
+        elif t == "gesture":
+            self.gesture = {d: a[d] for d, _ in actions.GESTURE_DIRS if a.get(d)}
+            self._show_gesture()
+
+    def _show_gesture(self):
+        for d, lab in self.gesture_labels.items():
+            part = self.gesture.get(d)
+            lab.setText(actions.describe(part) if part else ("Normal click" if d == "tap" else "Nothing"))
+
+    def _apply_gesture_preset(self, _idx):
+        key = self.gesture_preset.currentData()
+        if key:
+            import copy
+            self.gesture = copy.deepcopy(actions.GESTURE_PRESETS[key])
+            self._show_gesture()
+
+    def _edit_gesture_part(self, d):
+        label = dict(actions.GESTURE_DIRS)[d]
+        dlg = ActionDialog(self, label, self.gesture.get(d), self._profiles, self._stages, nested=True)
+        if dlg.exec() and dlg.result_action is not None:
+            a = dlg.result_action
+            if a["type"] == "default":
+                self.gesture.pop(d, None)
+            else:
+                self.gesture[d] = a
+            self._show_gesture()
 
     def _apply_preset(self, _idx):
         data = self.macro_preset.currentData()
@@ -278,6 +335,10 @@ class ActionDialog(QDialog):
             a = {"type": "macro", "mode": self.macro_mode.currentData(), "steps": steps}
         elif t == "layer":
             a = {"type": "layer"}
+        elif t == "gesture":
+            if not self.gesture:
+                return
+            a = {"type": "gesture", **self.gesture}
         else:
             a = {"type": "dpi", "target": self.dpi.currentData()}
         self.result_action = a

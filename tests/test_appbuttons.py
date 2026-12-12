@@ -72,6 +72,10 @@ if real:
     check("CLI: shift button can't be per app", r.returncode != 0 and "Traceback" not in r.stderr, r.stderr)
 
 # --- live: the real service follows the focused window ---------------------------------------------
+if not os.access("/dev/uinput", os.W_OK):   # CI runners can't create virtual input devices
+    print("SKIP live checks: /dev/uinput not writable")
+    check.finish()
+    raise SystemExit(0)
 from gi.repository import Gio, GLib  # noqa: E402
 from remap_harness import Harness  # noqa: E402
 

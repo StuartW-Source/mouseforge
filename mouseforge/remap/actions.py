@@ -31,7 +31,29 @@ ACTION_TYPES = [
     ("sniper", "Sniper (slow while held)"),
     ("macro", "Macro / rapid-fire"),
     ("layer", "Shift layer (hold)"),
+    ("gesture", "Gestures (hold and swipe)"),
 ]
+GESTURE_DIRS = [("up", "Swipe up"), ("down", "Swipe down"), ("left", "Swipe left"), ("right", "Swipe right"),
+                ("tap", "Click without moving")]
+GESTURE_PRESETS = {   # KDE Plasma shortcuts; other desktops differ, so these are only a starting point
+    "kde": {"up": {"type": "keys", "keys": ["KEY_LEFTMETA", "KEY_W"]},                    # Overview
+            "down": {"type": "keys", "keys": ["KEY_LEFTMETA", "KEY_D"]},                  # Peek at desktop
+            "left": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_LEFTMETA", "KEY_LEFT"]},   # Previous desktop
+            "right": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_LEFTMETA", "KEY_RIGHT"]}},
+    "media": {"up": {"type": "keys", "keys": ["KEY_VOLUMEUP"]}, "down": {"type": "keys", "keys": ["KEY_VOLUMEDOWN"]},
+              "left": {"type": "keys", "keys": ["KEY_PREVIOUSSONG"]},
+              "right": {"type": "keys", "keys": ["KEY_NEXTSONG"]},
+              "tap": {"type": "keys", "keys": ["KEY_PLAYPAUSE"]}},
+}
+
+
+def gesture_direction(dx: int, dy: int, threshold: int = 60) -> str | None:
+    """'up'/'down'/'left'/'right' for a swipe of at least `threshold` counts, else None (a tap)."""
+    if max(abs(dx), abs(dy)) < threshold:
+        return None
+    if abs(dx) >= abs(dy):
+        return "right" if dx > 0 else "left"
+    return "down" if dy > 0 else "up"
 
 MACRO_MODES = [("once", "Run once per press"), ("repeat", "Repeat while held"), ("toggle", "Toggle on/off")]
 MACRO_PRESETS = [
@@ -225,6 +247,11 @@ def describe(action: dict | None) -> str:
         return f"Sniper ({round(float(action.get('factor', 0.3)) * 100)}% speed while held)"
     if t == "layer":
         return "Shift layer (hold)"
+    if t == "gesture":
+        arrows = {"up": "↑", "down": "↓", "left": "←", "right": "→", "tap": "click"}
+        parts = [f"{arrows[d]} {describe(action[d])}" for d, _ in GESTURE_DIRS if action.get(d)]
+        text = " · ".join(parts) or "nothing set"
+        return "Gestures: " + (text if len(text) <= 90 else text[:88] + "…")
     if t == "macro":
         mode = {"repeat": " [repeat while held]", "toggle": " [toggle]"}.get(action.get("mode"), "")
         text = format_macro(action.get("steps", []))
@@ -235,7 +262,7 @@ def describe(action: dict | None) -> str:
 def parse_cli_action(spec: str) -> dict:
     """CLI form: default | disabled | button:BTN_MIDDLE | keys:ctrl+c | scroll:up | command:konsole |
     profile:next | dpi:next | sniper:30 | layer | macro:'ctrl+c, wait 50' | macro-repeat:'click left, wait 40'
-    | macro-toggle:..."""
+    | macro-toggle:... | gesture:kde | gesture:media | gesture:'up=keys:meta+w; left=keys:ctrl+meta+left; tap=default'"""
     t, _, arg = spec.partition(":")
     t = t.strip().lower()
     if t in ("default", "disabled"):
@@ -265,6 +292,24 @@ def parse_cli_action(spec: str) -> dict:
         return {"type": "sniper", "factor": round(f, 2)}
     if t == "layer":
         return {"type": "layer"}
+    if t == "gesture":
+        arg = arg.strip()
+        if arg in GESTURE_PRESETS:
+            return {"type": "gesture", **GESTURE_PRESETS[arg]}
+        out = {"type": "gesture"}
+        for part in filter(None, (p.strip() for p in arg.split(";"))):
+            d, eq, sub = part.partition("=")
+            d = d.strip().lower()
+            if not eq or d not in dict(GESTURE_DIRS):
+                raise ValueError("gesture parts look like up=keys:meta+w; down=...; left=...; right=...; tap=...")
+            a = parse_cli_action(sub.strip())
+            if a["type"] in ("gesture", "layer", "sniper"):
+                raise ValueError(f"a gesture can't trigger {a['type']}")
+            if a["type"] != "default":
+                out[d] = a
+        if len(out) == 1:
+            raise ValueError(f"give at least one direction, or a preset: {', '.join(GESTURE_PRESETS)}")
+        return out
     if t in ("macro", "macro-repeat", "macro-toggle"):
         mode = {"macro": "once", "macro-repeat": "repeat", "macro-toggle": "toggle"}[t]
         return {"type": "macro", "mode": mode, "steps": parse_macro(arg)}
