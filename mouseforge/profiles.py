@@ -55,6 +55,7 @@ def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | N
     """buttons_shift / motion / app_buttons = None keep whatever the profile already has."""
     from . import appbuttons
     from . import motion as _motion
+    from .remap import actions as _actions
     if buttons_shift is None or motion is None or app_buttons is None:
         old = load(device_id, name) or {}
         if buttons_shift is None:
@@ -70,7 +71,8 @@ def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | N
         "hardware": hardware or {},
         "pointer": pointer or {},
         "buttons": _clean_buttons(buttons),
-        "buttons_shift": {k: v for k, v in _clean_buttons(buttons_shift).items() if v.get("type") != "layer"},
+        "buttons_shift": {k: v for k, v in _clean_buttons(buttons_shift).items()
+                          if not _actions.is_layer(v)},
         "motion": _motion.clean(motion),
         "app_buttons": appbuttons.clean(app_buttons),
     }

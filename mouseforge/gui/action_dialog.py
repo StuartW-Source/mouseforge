@@ -76,8 +76,9 @@ class KeyRecorder(QLineEdit):
 
 class ActionDialog(QDialog):
     def __init__(self, parent, input_label: str, action: dict | None, profile_names: list[str], dpi_stages: int,
-                 in_layer: bool = False, holdable: bool = True, nested: bool = False):
-        """holdable=False for wheel directions (no sniper/layer/gesture); nested=True for a gesture's parts."""
+                 in_layer: bool = False, holdable: bool = True, nested: bool | str = False):
+        """holdable=False for wheel directions (nothing hold-only); nested=True for a gesture's parts or a tap
+        half, nested="hold" for the hold half of a tap/hold button (sniper and shift allowed)."""
         super().__init__(parent)
         self._profiles, self._stages = profile_names, dpi_stages
         self.setWindowTitle(f"Remap: {input_label}")
@@ -86,10 +87,10 @@ class ActionDialog(QDialog):
         v = QVBoxLayout(self)
         form = QFormLayout()
         self.type = QComboBox()
-        hold_only = {"sniper", "layer", "gesture"}
+        excluded = ({"gesture", "taphold"} if nested == "hold" else
+                    set(actions.HOLD_ONLY) if nested or not holdable else set())
         types = [t for t in actions.ACTION_TYPES
-                 if (t[0] != "dpi" or dpi_stages) and not (t[0] == "layer" and in_layer)
-                 and not ((nested or not holdable) and t[0] in hold_only)]
+                 if (t[0] != "dpi" or dpi_stages) and not (t[0] == "layer" and in_layer) and t[0] not in excluded]
         for key, label in types:
             self.type.addItem(label, key)
         form.addRow("Action", self.type)
@@ -220,6 +221,33 @@ class ActionDialog(QDialog):
         page("gesture", w)
         self._show_gesture()
 
+        # tap / hold
+        w = QWidget(); f = QFormLayout(w)
+        self.taphold = {}
+        self.taphold_labels = {}
+        for k, label in (("tap", "Tap (quick press)"), ("hold", "Hold")):
+            row = QHBoxLayout()
+            lab = QLabel()
+            lab.setMinimumWidth(200)
+            setb = QPushButton("Set…")
+            setb.clicked.connect(lambda _=False, k=k: self._edit_taphold_part(k))
+            row.addWidget(lab, 1)
+            row.addWidget(setb)
+            self.taphold_labels[k] = lab
+            f.addRow(label, row)
+        self.taphold_ms = QSpinBox()
+        self.taphold_ms.setRange(80, 1000)
+        self.taphold_ms.setSingleStep(20)
+        self.taphold_ms.setSuffix(" ms")
+        self.taphold_ms.setValue(actions.TAPHOLD_MS)
+        f.addRow("Hold after", self.taphold_ms)
+        hint = QLabel("<small>A press shorter than this is a tap. Pressing another button while this one is down "
+                      "counts as a hold straight away, so <i>hold = Shift layer</i> works without waiting.</small>")
+        hint.setWordWrap(True)
+        f.addRow(hint)
+        page("taphold", w)
+        self._show_taphold()
+
         v.addWidget(self.stack)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self._accept)
@@ -259,6 +287,26 @@ class ActionDialog(QDialog):
         elif t == "gesture":
             self.gesture = {d: a[d] for d, _ in actions.GESTURE_DIRS if a.get(d)}
             self._show_gesture()
+        elif t == "taphold":
+            self.taphold = {k: a[k] for k in ("tap", "hold") if a.get(k)}
+            self.taphold_ms.setValue(int(a.get("ms", actions.TAPHOLD_MS)))
+            self._show_taphold()
+
+    def _show_taphold(self):
+        for k, lab in self.taphold_labels.items():
+            part = self.taphold.get(k)
+            lab.setText(actions.describe(part) if part else ("Normal click" if k == "tap" else "Normal hold"))
+
+    def _edit_taphold_part(self, k):
+        dlg = ActionDialog(self, "Tap" if k == "tap" else "Hold", self.taphold.get(k), self._profiles,
+                           self._stages, nested=True if k == "tap" else "hold")
+        if dlg.exec() and dlg.result_action is not None:
+            a = dlg.result_action
+            if a["type"] == "default":
+                self.taphold.pop(k, None)
+            else:
+                self.taphold[k] = a
+            self._show_taphold()
 
     def _show_gesture(self):
         for d, lab in self.gesture_labels.items():
@@ -339,6 +387,12 @@ class ActionDialog(QDialog):
             if not self.gesture:
                 return
             a = {"type": "gesture", **self.gesture}
+        elif t == "taphold":
+            if not self.taphold:
+                return
+            a = {"type": "taphold", **self.taphold}
+            if self.taphold_ms.value() != actions.TAPHOLD_MS:
+                a["ms"] = self.taphold_ms.value()
         else:
             a = {"type": "dpi", "target": self.dpi.currentData()}
         self.result_action = a

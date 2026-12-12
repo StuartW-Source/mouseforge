@@ -120,6 +120,9 @@ class Session:
         self.snipers: dict[str, float] = {}         # source -> slow-down factor while held
         self.sniper_acc = {REL_X: 0.0, REL_Y: 0.0}  # sub-pixel remainders while sniping
         self.gestures: dict[str, list[int]] = {}    # source -> [dx, dy] moved while its gesture button is held
+        self.pending: dict[str, tuple] = {}         # tap/hold source -> (action, deadline): not decided yet
+        self.holding: set[str] = set()              # tap/hold sources whose hold action is active
+        self.schedule = lambda when: None           # the daemon sets this: wake the loop at `when`
         self.layer = 0
         self.set_map(profile.get("buttons", {}), profile.get("buttons_shift", {}))
         self.set_motion(profile.get("motion"))
@@ -139,7 +142,7 @@ class Session:
         if getattr(self, "held", None) is not None:
             self.reset_outputs()
         self.map = dict(mapping)
-        self.shift_map = {k: v for k, v in (shift_mapping or {}).items() if v.get("type") != "layer"}
+        self.shift_map = {k: v for k, v in (shift_mapping or {}).items() if not _actions().is_layer(v)}
         names = set(self.map) | set(self.shift_map)
         self.watched = {}
         for name in names:
@@ -179,6 +182,8 @@ class Session:
         self.pressed.clear()
         self.snipers.clear()
         self.gestures.clear()
+        self.pending.clear()
+        self.holding.clear()
         self.layer = 0
         try:
             os.write(self.ui_fd, out)
@@ -254,7 +259,7 @@ class Session:
     def process(self, data: bytes):
         """Translate one batch of raw input_event structs and forward it to the virtual device."""
         types = data[16::EV_SIZE]          # low byte of each event's type
-        if not (self.watched and _TYPE_KEY in types) and not (
+        if not ((self.watched or self.pending) and _TYPE_KEY in types) and not (
                 (self.snipers or self.gestures or self.wheel_v or self.wheel_h or self.scaling)
                 and _TYPE_REL in types):
             os.write(self.ui_fd, data)     # fast path: nothing to translate in this batch
@@ -265,6 +270,8 @@ class Session:
         factor *= self.gain
         for i, (_s, _us, t, c, v) in enumerate(EVENT.iter_unpack(data)):
             raw = mv[i * EV_SIZE:(i + 1) * EV_SIZE]
+            if self.pending and t == EV_KEY and v == 1 and self.watched.get(c) not in self.pending:
+                self._resolve_holds()   # another button pressed while a tap/hold button is down: it's a hold
             if t == EV_KEY and c in self.watched:
                 src = self.watched[c]
                 if v == 1:
@@ -341,6 +348,18 @@ class Session:
                 self.snipers.pop(src, None)
                 if not self.snipers:
                     self.sniper_acc = {REL_X: 0.0, REL_Y: 0.0}
+        elif t == "taphold":
+            if value:
+                deadline = time.monotonic() + max(80, min(1000, int(action.get("ms", TAPHOLD_MS)))) / 1000
+                self.pending[src] = (action, deadline)
+                self.schedule(deadline)
+            elif src in self.pending:             # released in time: a tap
+                self.pending.pop(src)
+                self._run_part(src, "tap", action.get("tap"), 1)
+                self._run_part(src, "tap", action.get("tap"), 0)
+            elif src in self.holding:
+                self.holding.discard(src)
+                self._run_part(src, "hold", action.get("hold"), 0)
         elif t == "gesture":
             if value:
                 self.gestures[src] = [0, 0]
@@ -406,6 +425,41 @@ class Session:
             self.worker(lambda: _change_dpi(self.mouse, target))
 
 
+    def _run_part(self, src: str, which: str, sub: dict | None, value: int):
+        """One half of a tap/hold button. No action (or "default") = the button's own press/release."""
+        if not sub or sub.get("type") == "default":
+            code = devices.code_of(src)
+            if code is not None and src.startswith(("BTN_", "KEY_")):
+                self._emit(EV_KEY, code, value)
+                self._syn()
+            return
+        if sub.get("type") in ("taphold", "gesture"):
+            return
+        self._do(f"{src}:{which}", sub, value)
+
+    def _resolve_holds(self, now: float | None = None):
+        """Turn pending tap/hold presses into holds: all of them, or (with `now`) those past their time."""
+        for src, (action, deadline) in list(self.pending.items()):
+            if now is None or now >= deadline:
+                del self.pending[src]
+                self.holding.add(src)
+                self._run_part(src, "hold", action.get("hold"), 1)
+
+    def next_deadline(self) -> float | None:
+        return min((d for _a, d in self.pending.values()), default=None)
+
+    def tick(self, now: float):
+        """Called by the daemon's timer: holds whose time is up start now."""
+        if not self.pending:
+            return
+        out = self.out = bytearray()
+        self._resolve_holds(now)
+        if out:
+            try:
+                os.write(self.ui_fd, out)
+            except OSError:
+                pass
+
     def _finish_gesture(self, src: str, action: dict, dx: int, dy: int):
         """Released: run the action for the swipe direction, or the tap action if it barely moved."""
         from .actions import gesture_direction
@@ -426,8 +480,14 @@ class Session:
         self._do(key, sub, 0)
 
 
+TAPHOLD_MS = 200                            # held longer than this = hold
 GESTURE_THRESHOLD = 60                      # counts of travel before a press counts as a swipe
-GESTURE_EXCLUDED = {"gesture", "layer", "sniper", "default"}
+GESTURE_EXCLUDED = {"gesture", "layer", "sniper", "default", "taphold"}
+
+
+def _actions():
+    from . import actions
+    return actions
 
 
 class MacroRunner(threading.Thread):
@@ -830,7 +890,7 @@ class Daemon:
             if nodes != s.node_paths or m.name != s.mouse.name:
                 self._drop(group)          # device re-enumerated: re-grab below
                 continue
-            shift = {k: v for k, v in (prof.get("buttons_shift") or {}).items() if v.get("type") != "layer"}
+            shift = {k: v for k, v in (prof.get("buttons_shift") or {}).items() if not _actions().is_layer(v)}
             eff = appbuttons.effective(prof, self._focus())
             if eff != s.map or shift != s.shift_map:
                 s.set_map(eff, prof.get("buttons_shift", {}))
@@ -864,11 +924,15 @@ class Daemon:
                     log.error("could not set up %s: %s", m.name, e)
                 continue
             self.sessions[group] = s
+            s.schedule = self._session_due
             for d in s.devs:
                 self.ep.register(d.fd, select.EPOLLIN)
                 self.fd_sessions[d.fd] = s
             if prof.get("app_buttons"):
                 s.set_map(appbuttons.effective(prof, self._focus()), prof.get("buttons_shift", {}))
+
+    def _session_due(self, when: float):
+        self.next_due = min(self.next_due, when)
 
     def _focus(self):
         with self.focus_lock:
@@ -990,10 +1054,14 @@ class Daemon:
                 due.append(self.focus_at + FOCUS_SETTLE)
         if self.watcher is None:
             due.append(self._next_poll)
+        due += [d for d in (s.next_deadline() for s in self.sessions.values()) if d is not None]
         self.next_due = min(due) if due else float("inf")
         return now
 
     def _run_timers(self, now: float):
+        for s in self.sessions.values():
+            if s.pending:
+                s.tick(now)
         with self.focus_lock:
             focus_due = self.focus_at is not None and now - self.focus_at >= FOCUS_SETTLE
         if focus_due:

@@ -980,7 +980,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ buttons
     def _has_layer_button(self) -> bool:
-        return any(a.get("type") == "layer" for a in self.buttons_map.values())
+        return any(actions.is_layer(a) for a in self.buttons_map.values())
 
     def _set_layer_view(self, shift: bool):
         self.editing_shift = shift and self._has_layer_button()
@@ -1083,7 +1083,7 @@ class MainWindow(QMainWindow):
             it.setData(Qt.ItemDataRole.UserRole, code)
             it.setToolTip(code)
             self.btn_table.setItem(r, 0, it)
-            is_shift_button = self.buttons_map.get(code, {}).get("type") == "layer"
+            is_shift_button = actions.is_layer(self.buttons_map.get(code))
             if self.editing_shift and is_shift_button:
                 ai = QTableWidgetItem("(this is the shift button)")
                 ai.setForeground(self.palette().placeholderText())

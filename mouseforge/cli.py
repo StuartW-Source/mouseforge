@@ -210,7 +210,7 @@ def cmd_map(args):
             action = actions.parse_cli_action(args.action)
         except ValueError as e:
             sys.exit(f"error: {e}")
-    if action["type"] in ("gesture", "sniper", "layer") and src.startswith("WHEEL_"):
+    if action["type"] in actions.HOLD_ONLY and src.startswith("WHEEL_"):
         sys.exit(f"{action['type']} needs a button you can hold, not a wheel direction")
     name = _profile_for_edit(m)
     if app:
@@ -218,9 +218,9 @@ def cmd_map(args):
     data = profiles.load(m.id, name)
     buttons, shift = data.get("buttons", {}), data.get("buttons_shift", {})
     target = shift if args.shift else buttons
-    if args.shift and action["type"] == "layer":
+    if args.shift and actions.is_layer(action):
         sys.exit("the shift button itself can't be mapped inside the shift layer")
-    if args.shift and not any(a.get("type") == "layer" for a in buttons.values()):
+    if args.shift and not any(actions.is_layer(a) for a in buttons.values()):
         print("note: no button is set to 'layer' yet, so this mapping won't be reachable until one is "
               "(e.g. mouseforge map back layer)")
     if action["type"] == "default":
@@ -236,7 +236,7 @@ def cmd_map(args):
 
 def _map_for_app(m, name, src, action, pattern, field):
     from . import appbuttons
-    if action["type"] == "layer":
+    if actions.is_layer(action):
         sys.exit("the shift button can't be set per app")
     data = profiles.load(m.id, name)
     rules = list(data.get("app_buttons") or [])

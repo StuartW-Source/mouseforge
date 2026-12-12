@@ -186,7 +186,7 @@ theme and accent colour.
   - **Performance**: DPI stages (add or remove stages, pick the active one, set colours) and polling rate
   - **Lighting**: effects, colours and brightness
   - **Pointer**: sensitivity, acceleration profile, scrolling
-  - **Buttons**: **Change** any input (keys, macros, sniper, gestures…); **Normal** / **While shift is held** for the shift layer; **In an app**
+  - **Buttons**: **Change** any input (keys, macros, sniper, gestures, tap vs hold…); **Normal** / **While shift is held** for the shift layer; **In an app**
     to make a few buttons do something else in one app (e.g. back = close tab in Firefox) without
     switching profile
   - **Automation**: per-app profile rules
@@ -224,6 +224,7 @@ mouseforge map wheel_up keys:next --shift        # ...so wheel up skips tracks w
 mouseforge map left 'macro-repeat:click left, wait 40' --shift   # rapid-fire while shift is held
 mouseforge map middle "macro:ctrl+c, wait 80, ctrl+v"
 mouseforge map back default                      # undo a remap
+mouseforge map back "taphold:tap=keys:alt+left; hold=layer"   # tap = back, hold = shift layer
 mouseforge map forward gesture:kde                # hold + swipe: overview, desktop, switch desktops
 mouseforge map back "gesture:up=keys:volumeup; down=keys:volumedown; tap=default"
 mouseforge map back keys:ctrl+w --app firefox     # only in Firefox (default = not remapped there, inherit = undo)

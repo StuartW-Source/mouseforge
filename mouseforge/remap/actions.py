@@ -32,7 +32,18 @@ ACTION_TYPES = [
     ("macro", "Macro / rapid-fire"),
     ("layer", "Shift layer (hold)"),
     ("gesture", "Gestures (hold and swipe)"),
+    ("taphold", "Tap / hold (two actions)"),
 ]
+TAPHOLD_MS = 200
+HOLD_ONLY = {"sniper", "layer", "gesture", "taphold"}   # need a button that can be held
+
+
+def is_layer(action: dict | None) -> bool:
+    """Does this action make its button the shift-layer button (directly or as its hold half)?"""
+    if not action:
+        return False
+    return action.get("type") == "layer" or (action.get("type") == "taphold" and
+                                             (action.get("hold") or {}).get("type") == "layer")
 GESTURE_DIRS = [("up", "Swipe up"), ("down", "Swipe down"), ("left", "Swipe left"), ("right", "Swipe right"),
                 ("tap", "Click without moving")]
 GESTURE_PRESETS = {   # KDE Plasma shortcuts; other desktops differ, so these are only a starting point
@@ -247,6 +258,11 @@ def describe(action: dict | None) -> str:
         return f"Sniper ({round(float(action.get('factor', 0.3)) * 100)}% speed while held)"
     if t == "layer":
         return "Shift layer (hold)"
+    if t == "taphold":
+        tap = describe(action.get("tap")) if action.get("tap") else "normal click"
+        h = action.get("hold")
+        hold = ("Shift layer" if h.get("type") == "layer" else describe(h)) if h else "normal hold"
+        return f"Tap: {tap} · Hold: {hold}"
     if t == "gesture":
         arrows = {"up": "↑", "down": "↓", "left": "←", "right": "→", "tap": "click"}
         parts = [f"{arrows[d]} {describe(action[d])}" for d, _ in GESTURE_DIRS if action.get(d)]
@@ -262,7 +278,8 @@ def describe(action: dict | None) -> str:
 def parse_cli_action(spec: str) -> dict:
     """CLI form: default | disabled | button:BTN_MIDDLE | keys:ctrl+c | scroll:up | command:konsole |
     profile:next | dpi:next | sniper:30 | layer | macro:'ctrl+c, wait 50' | macro-repeat:'click left, wait 40'
-    | macro-toggle:... | gesture:kde | gesture:media | gesture:'up=keys:meta+w; left=keys:ctrl+meta+left; tap=default'"""
+    | macro-toggle:... | gesture:kde | gesture:media | gesture:'up=keys:meta+w; left=keys:ctrl+meta+left; tap=default'
+    | taphold:'tap=keys:alt+left; hold=layer; ms=250'"""
     t, _, arg = spec.partition(":")
     t = t.strip().lower()
     if t in ("default", "disabled"):
@@ -292,6 +309,27 @@ def parse_cli_action(spec: str) -> dict:
         return {"type": "sniper", "factor": round(f, 2)}
     if t == "layer":
         return {"type": "layer"}
+    if t in ("taphold", "tap-hold"):
+        out = {"type": "taphold"}
+        for part in filter(None, (p.strip() for p in arg.split(";"))):
+            k, eq, sub = part.partition("=")
+            k = k.strip().lower()
+            if not eq or k not in ("tap", "hold", "ms"):
+                raise ValueError("taphold parts look like tap=keys:alt+left; hold=layer; ms=250")
+            if k == "ms":
+                ms = int(sub)
+                if not 80 <= ms <= 1000:
+                    raise ValueError("ms (how long counts as a hold) must be 80-1000")
+                out["ms"] = ms
+                continue
+            a = parse_cli_action(sub.strip())
+            if a["type"] in ("taphold", "gesture") or (k == "tap" and a["type"] in HOLD_ONLY):
+                raise ValueError(f"the {k} half can't be {a['type']}")
+            if a["type"] != "default":
+                out[k] = a
+        if not ({"tap", "hold"} & set(out)):
+            raise ValueError("give a tap and/or hold action, e.g. taphold:'tap=keys:alt+left; hold=layer'")
+        return out
     if t == "gesture":
         arg = arg.strip()
         if arg in GESTURE_PRESETS:
