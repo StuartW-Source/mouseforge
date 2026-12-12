@@ -16,6 +16,14 @@ DEFAULTS = {
         "critical": 10,           # percent
         "interval": 60,           # seconds between polls
     },
+    "osd": {
+        "enabled": True,          # on-screen display for changes made from a mouse button
+        "style": "auto",          # auto (Plasma OSD if available, else notification) | osd | notification
+        "dpi": True,
+        "profile": True,
+        "sniper": False,
+        "layer": False,
+    },
     "debug": {
         "live_hz": False,         # live polling-rate readout in the main window + activity log
     },

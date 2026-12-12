@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from .. import autoswitch, devices, focus, paths, profiles, watch
+from .. import autoswitch, devices, focus, osd, paths, profiles, watch
 
 log = logging.getLogger("mouseforge.remap")
 
@@ -322,9 +322,13 @@ class Session:
             return
         if t == "layer":
             self.layer = self.layer + 1 if value else max(0, self.layer - 1)
+            if value and self.layer == 1:
+                self.worker(lambda: osd.show("layer", "Shift layer", self.mouse.name))
         elif t == "sniper":
             if value:
                 self.snipers[src] = max(0.05, min(0.95, float(action.get("factor", 0.3))))
+                pct = round(self.snipers[src] * 100)
+                self.worker(lambda: osd.show("sniper", f"Sniper {pct}%", self.mouse.name))
             else:
                 self.snipers.pop(src, None)
                 if not self.snipers:
@@ -488,11 +492,12 @@ def _switch_profile(mouse, target: str):
         return
     try:
         ctx = context_for(mouse)
-        profiles.apply(ctx, name, notify=True)
+        profiles.apply(ctx, name)
+        osd.show("profile", f"Profile: {name}", mouse.name)
         log.info("switched %s to profile %s", mouse.name, name)
     except Exception as e:
         log.error("profile switch failed: %s", e)
-        profiles.notify_user("Profile switch failed", str(e))
+        osd.show("error", "Profile switch failed", str(e), force=True)
 
 
 def _change_dpi(mouse, target: str):
@@ -500,7 +505,7 @@ def _change_dpi(mouse, target: str):
     ctx = context_for(mouse)
     hw = ctx.hardware
     if not hw or "active_stage" not in hw.cap_map():
-        profiles.notify_user("DPI change unavailable", "No hardware driver for this mouse")
+        osd.show("error", "DPI change unavailable", "No hardware driver for this mouse", force=True)
         return
     st = hw.read()
     stages = st.get("dpi_stages") or []
@@ -515,7 +520,7 @@ def _change_dpi(mouse, target: str):
     try:
         hw.apply({"active_stage": new})
         dpi = stages[new - 1]["dpi"] if stages else "?"
-        profiles.notify_user(f"DPI {dpi}", f"Stage {new} of {n}")
+        osd.show("dpi", f"{dpi} DPI", f"Stage {new} of {n}")
     except Exception as e:
         log.error("DPI change failed: %s", e)
 
@@ -597,7 +602,9 @@ class AutoSwitcher(threading.Thread):
                     if (profiles.get_active(mouse.id) or "").lower() == name.lower():
                         continue
                     t = time.monotonic()
-                    profiles.apply(context_for(mouse), name, notify=notify, only_changed=True)
+                    profiles.apply(context_for(mouse), name, only_changed=True)
+                    if notify:
+                        osd.show("profile", f"Profile: {name}", mouse.name)
                     log.info("auto-switched %s to '%s' (%.0f ms)", mouse.name, name, (time.monotonic() - t) * 1000)
                 except Exception as e:
                     log.error("auto-switch to '%s' failed: %s", name, e)

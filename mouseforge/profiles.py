@@ -7,8 +7,6 @@
 from __future__ import annotations
 
 import re
-import shutil
-import subprocess
 from pathlib import Path
 
 from . import paths
@@ -217,12 +215,11 @@ def apply(ctx, name: str, notify: bool = False, only_changed: bool = False) -> l
     if data.get("buttons"):
         log.append(f"  {len(data['buttons'])} button mapping(s) handed to the remap daemon")
     if notify:
-        notify_user(f"Profile: {data['name']}", ctx.mouse.name)
+        from . import osd
+        osd.show("profile", f"Profile: {data['name']}", ctx.mouse.name)
     return log
 
 
 def notify_user(title: str, body: str = "") -> None:
-    exe = shutil.which("notify-send")
-    if exe:
-        subprocess.Popen([exe, "-a", "MouseForge", "-i", "mouseforge", "-t", "2000", title, body],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    from . import osd
+    osd.show("error", title, body, force=True)

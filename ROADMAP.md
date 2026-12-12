@@ -5,7 +5,7 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Next up
 
-- [ ] **On-screen display** for DPI stage, profile and sniper changes made from a mouse button
+- [x] **On-screen display** for DPI stage, profile, sniper and shift-layer changes made from a mouse button
 - [ ] **Per-app button overrides**: remap a few buttons per app without switching the whole profile
 - [ ] **Gestures**: hold a button and swipe up/down/left/right to trigger actions
 - [ ] **Tap vs hold** on the same button (e.g. tap = back, hold = shift layer)

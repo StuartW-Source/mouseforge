@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from . import APP_NAME, __version__, devices, profiles
+from . import APP_NAME, __version__, devices, profiles, settings
 from .backends import BackendError, context_for
 from .remap import actions
 
@@ -387,6 +387,33 @@ def cmd_doctor(_args):
     return 1 if worst == 2 else 0
 
 
+def cmd_osd(args):
+    from . import osd
+    cfg = settings.load()
+    o = cfg.setdefault("osd", {})
+    words = list(args.what)
+    if not words:
+        print(f"on-screen display: {'on' if o.get('enabled', True) else 'off'}  style: {o.get('style', 'auto')}")
+        for k, (label, default) in osd.KINDS.items():
+            print(f"  {k:8} {'on' if o.get(k, default) else 'off':4} {label}")
+        return
+    head = words[0]
+    if head == "test":
+        print("shown as:", osd.show("dpi", "1600 DPI", "Stage 2 of 4", force=True))
+        return
+    if head in ("on", "off"):
+        o["enabled"] = head == "on"
+    elif head == "style" and len(words) == 2 and words[1] in dict(osd.STYLES):
+        o["style"] = words[1]
+    elif head in osd.KINDS and len(words) == 2 and words[1] in ("on", "off"):
+        o[head] = words[1] == "on"
+    else:
+        sys.exit("usage: mouseforge osd [test | on | off | style auto|osd|notification | "
+                 f"{'|'.join(osd.KINDS)} on|off]")
+    settings.save(cfg)
+    print("saved")
+
+
 def cmd_debug(args):
     """Live polling rate vs the configured rate (`mouseforge debug hz`)."""
     import signal
@@ -564,6 +591,10 @@ def build_parser():
     s = sub.add_parser("doctor", help="check your setup and show how to fix anything missing")
     s.set_defaults(fn=cmd_doctor)
 
+    s = sub.add_parser("osd", help="on-screen display for DPI/profile changes: `osd`, `osd test`, `osd off`, "
+                                   "`osd sniper on`, `osd style notification`")
+    s.add_argument("what", nargs="*")
+    s.set_defaults(fn=cmd_osd)
     s = sub.add_parser("debug", help="live diagnostics: `debug hz` (real polling rate), `debug buttons` (what each button sends)")
     s.add_argument("what", choices=["hz", "buttons"],
                    help="hz: measure the polling rate live; buttons: show what each button sends")

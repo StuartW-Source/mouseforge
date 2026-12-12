@@ -189,7 +189,8 @@ theme and accent colour.
   - **Buttons**: **Change** any input; **Normal** / **While shift is held** for the shift layer
   - **Automation**: per-app profile rules
   - **Advanced**: debounce, motion sync, onboard slot
-  - **Device**: hardware details (**Query device** reads firmware and battery), battery alerts, debug readout
+  - **Device**: hardware details (**Query device** reads firmware and battery), battery alerts, on-screen
+    display (a popup when a mouse button changes DPI, profile, sniper or shift layer), debug readout
 - **Profile:** the dropdown at the top right applies a profile when you pick it, **Save** stores your current
   settings in it, and **⋯** holds Save as new, Duplicate, Rename, Export, Import and Delete.
 - **Apply:** changes are made first and sent when you press **Apply** on the bar that appears; **Revert**
@@ -243,6 +244,7 @@ mouseforge doctor                                # check permissions, services a
 mouseforge debug hz                              # live polling rate vs the setting (Ctrl+C to stop)
 mouseforge debug hz --seconds 10 --log hz.txt    # timed run, readings appended to a file
 mouseforge debug buttons                         # press buttons to see what each one sends
+mouseforge osd test                              # show the on-screen display (osd off, osd sniper on…)
 ```
 
 Finding an app's class: switch to it, then open **Automation → Add from recent app**, or run
@@ -305,6 +307,7 @@ mouseforge/
   hzmeter.py            live polling-rate measurement
   buttonprobe.py        "detect a button": what a physical button sends
   motion.py             sensitivity / scroll multipliers applied by the remap service
+  osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check
   vendors.py            which driver each brand needs
   watch.py              inotify, so the service sleeps until something changes

@@ -616,6 +616,7 @@ class MainWindow(QMainWindow):
         hl.addWidget(refresh, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(hwbox)
         lay.addWidget(self._battery_settings_box())
+        lay.addWidget(self._osd_box())
         lay.addWidget(self._startup_box())
         lay.addWidget(self._debug_box())
         self.tabs.addTab(page, QIcon.fromTheme("help-about"), "Device")
@@ -770,6 +771,48 @@ class MainWindow(QMainWindow):
         for w in (low, crit, interval):
             w.setKeyboardTracking(False)
             w.valueChanged.connect(save)
+        return box
+
+    def _osd_box(self):
+        from .. import osd
+        o = settings.load()["osd"]
+        box = QGroupBox("On-screen display")
+        box.setCheckable(True)
+        box.setChecked(bool(o.get("enabled", True)))
+        f = QFormLayout(box)
+        f.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.FieldsStayAtSizeHint)
+        hint = QLabel("Shows a short popup when you change something with a mouse button, so you don't have to "
+                      "watch the mouse's LED.")
+        hint.setWordWrap(True)
+        hint.setStyleSheet("color: palette(placeholder-text); font-size: 9pt;")
+        f.addRow(hint)
+        boxes = {}
+        for k, (label, default) in osd.KINDS.items():
+            boxes[k] = QCheckBox(label)
+            boxes[k].setChecked(bool(o.get(k, default)))
+            f.addRow(boxes[k])
+        style = QComboBox()
+        for key, label in osd.STYLES:
+            style.addItem(label, key)
+        style.setCurrentIndex(max(0, style.findData(o.get("style", "auto"))))
+        style.setToolTip("Automatic uses Plasma's own popup on KDE and a notification elsewhere")
+        test = QPushButton("Show an example")
+        test.clicked.connect(lambda: osd.show("dpi", "1600 DPI", "Stage 2 of 4", force=True))
+        row = QHBoxLayout()
+        row.addWidget(style)
+        row.addWidget(test)
+        f.addRow("Show as", row)
+        self.osd_widgets = {"enabled": box, "style": style, **boxes}
+
+        def save(*_):
+            c = settings.load()
+            c["osd"].update({"enabled": box.isChecked(), "style": style.currentData(),
+                             **{k: cb.isChecked() for k, cb in boxes.items()}})
+            settings.save(c)
+        box.toggled.connect(save)
+        style.currentIndexChanged.connect(save)
+        for cb in boxes.values():
+            cb.toggled.connect(save)
         return box
 
     # ------------------------------------------------------------------ debug readout
