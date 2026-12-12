@@ -13,11 +13,13 @@ Rules live in ~/.config/mouseforge/app_rules.json, per mouse model:
         "notify": true,                   # desktop notification on automatic switches
         "rules": [
             {"field": "class", "pattern": "steam_app_*", "profile": "Gaming"},
-            {"field": "title", "pattern": "*Blender*",   "profile": "Precision"}
+            {"field": "title", "pattern": "*Blender*",   "profile": "Precision"},
+            {"field": "steam", "pattern": "252950", "name": "Rocket League", "profile": "Gaming"}
         ]}}
 
 Patterns are case-insensitive shell globs. "class" matches the window class (also the
-resource name), "title" matches the window title. The first matching rule wins.
+resource name), "title" matches the window title, "steam" matches a Steam game by app id ("*" = any
+Steam game; see steam.py for how windows are matched to games). The first matching rule wins.
 Focus on the desktop, or on nothing (e.g. right after a game closes), counts as "no rule matches".
 """
 
@@ -42,6 +44,12 @@ DBUS_XML = f"""<node><interface name='{DBUS_IFACE}'>
     <arg type='s' name='resource_name' direction='in'/>
     <arg type='s' name='title' direction='in'/>
   </method>
+  <method name='WindowFocused'>
+    <arg type='s' name='window_class' direction='in'/>
+    <arg type='s' name='resource_name' direction='in'/>
+    <arg type='s' name='title' direction='in'/>
+    <arg type='i' name='pid' direction='in'/>
+  </method>
 </interface></node>"""
 
 KWIN_SCRIPT = f"""// Loaded by MouseForge: tells the MouseForge service which window has focus,
@@ -51,11 +59,13 @@ function send(w) {{
     // w is null when nothing has focus (e.g. the last window just closed): report that too,
     // so leaving a game for an empty desktop still switches back.
     if (!w) {{
-        callDBus("{DBUS_NAME}", "{DBUS_PATH}", "{DBUS_IFACE}", "WindowActivated", "", "", "");
+        callDBus("{DBUS_NAME}", "{DBUS_PATH}", "{DBUS_IFACE}", "WindowFocused", "", "", "", 0);
         return;
     }}
-    callDBus("{DBUS_NAME}", "{DBUS_PATH}", "{DBUS_IFACE}", "WindowActivated",
-             String(w.resourceClass || ""), String(w.resourceName || ""), String(w.caption || ""));
+    // pid lets the service tell which Steam game a window belongs to
+    callDBus("{DBUS_NAME}", "{DBUS_PATH}", "{DBUS_IFACE}", "WindowFocused",
+             String(w.resourceClass || ""), String(w.resourceName || ""), String(w.caption || ""),
+             Number(w.pid || 0));
 }}
 function titleChanged() {{ send(current); }}
 function report(w) {{
@@ -119,35 +129,44 @@ def is_ignored(window_class: str, resource_name: str = "") -> bool:
     return bool(key) and key in IGNORED_CLASSES
 
 
-def match_rule(rule: dict, window_class: str, resource_name: str, title: str) -> bool:
+def match_rule(rule: dict, window_class: str, resource_name: str, title: str, appid: str = "") -> bool:
     pat = (rule.get("pattern") or "").strip().lower()
     if not pat:
         return False
-    if rule.get("field", "class") == "title":
+    field = rule.get("field", "class")
+    if field == "steam":
+        from . import steam
+        return steam.match(rule, appid)
+    if field == "title":
         return fnmatch.fnmatchcase(title.lower(), pat)
     return fnmatch.fnmatchcase(window_class.lower(), pat) or fnmatch.fnmatchcase(resource_name.lower(), pat)
 
 
-def matching_profile(cfg: dict, window_class: str, resource_name: str, title: str) -> str | None:
+def matching_profile(cfg: dict, window_class: str, resource_name: str, title: str, appid: str = "") -> str | None:
     """Profile of the first rule matching this window, or None if no rule matches."""
     if (window_class or resource_name).lower() in DESKTOP_CLASSES:
         return None
     for rule in cfg.get("rules", []):
-        if rule.get("profile") and match_rule(rule, window_class, resource_name, title):
+        if rule.get("profile") and match_rule(rule, window_class, resource_name, title, appid):
             return rule["profile"]
     return None
 
 
 # -- recently focused windows (suggestions for the rule editor) -------------------
 
-def record_recent(window_class: str, resource_name: str, title: str) -> None:
+def record_recent(window_class: str, resource_name: str, title: str, appid: str = "") -> None:
     if is_ignored(window_class, resource_name) or (window_class or resource_name).lower() in DESKTOP_CLASSES:
         return
     recent = paths.read_json(RECENT_FILE, []) or []
     if recent and recent[0].get("class") == window_class and recent[0].get("title") == title:
         return
+    old = next((r for r in recent if r.get("class") == window_class), {})
+    appid = appid or old.get("steam", "")   # a later sighting without a pid is still the same game
     recent = [r for r in recent if r.get("class") != window_class]
-    recent.insert(0, {"class": window_class, "name": resource_name, "title": title, "time": int(time.time())})
+    entry = {"class": window_class, "name": resource_name, "title": title, "time": int(time.time())}
+    if appid:
+        entry["steam"] = appid
+    recent.insert(0, entry)
     paths.write_json(RECENT_FILE, recent[:RECENT_MAX])
 
 

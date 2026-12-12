@@ -100,6 +100,10 @@ On top of that:
   Or **record** one: press Record, do the keys and clicks once, and press Esc. Timing is kept
   (or dropped, or set to a fixed gap), shortcuts like Ctrl+C become one step, and the steps stay
   editable. `mouseforge record --map back` does the same from a terminal.
+- **Game-aware profiles:** pick Steam games by name (or "any Steam game") for profile rules and
+  per-app button overrides, instead of typing window classes. Native and Proton games are both
+  recognised: Proton windows by their `steam_app_<id>` class, native ones by the app id Steam gives the
+  game's process. The installed library is read from every Steam library drive (Flatpak Steam too).
 - **Shift layer:** set one button to "Shift layer (hold)" and every other button and wheel direction
   gets a second mapping while it's held (e.g. wheel = volume normally, track skip with shift).
 - **Mouse tester** (**Test mouse** in the app): measures the real polling rate from kernel timestamps and
@@ -195,7 +199,7 @@ theme and accent colour.
   - **Buttons**: **Change** any input (keys, macros, sniper, gestures, tap vs hold…); **Normal** / **While shift is held** for the shift layer; **In an app**
     to make a few buttons do something else in one app (e.g. back = close tab in Firefox) without
     switching profile
-  - **Automation**: per-app profile rules
+  - **Automation**: per-app profile rules; **Add Steam game** picks from your library
   - **Advanced**: debounce, motion sync, onboard slot
   - **Device**: hardware details (**Query device** reads firmware and battery), a 7-day battery graph with
     the estimated time left, battery alerts, on-screen
@@ -250,7 +254,9 @@ mouseforge profile import ~/friends.mouseforge.json "Friend's setup"
 mouseforge profile duplicate Gaming "Gaming (low DPI)"
 mouseforge -d razer info                         # choose a mouse by index, vid:pid or part of its name
 mouseforge battery                               # battery level of wireless mice
-mouseforge rules add 'steam_app_*' Gaming        # every Steam/Proton game -> Gaming (also turns rules on)
+mouseforge rules add --steam any Gaming          # every Steam game -> Gaming (also turns rules on)
+mouseforge rules add --steam 'rocket league' RL  # one game, by name or app id (`rules games` lists them)
+mouseforge map back disabled --steam silksong    # a button override in just that game
 mouseforge rules add '*Blender*' Precision --title
 mouseforge rules default previous                # leaving a matched app restores the profile you had (default)
 mouseforge rules default Desktop                 # ...or always use one fallback profile (or: keep)
@@ -325,6 +331,7 @@ mouseforge/
   buttonprobe.py        "detect a button": what a physical button sends
   motion.py             sensitivity / scroll multipliers applied by the remap service
   appbuttons.py         per-app button overrides inside a profile
+  steam.py              Steam library reader and which-game-is-this-window
   battery_history.py    battery samples (recorded every 5 min by the service) and the time-left estimate
   osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check

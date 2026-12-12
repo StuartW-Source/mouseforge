@@ -150,19 +150,24 @@ os.environ.pop("XDG_CURRENT_DESKTOP")
 # focus watchers
 got = []
 h = focus.HyprlandSource(lambda *a: got.append(a))
+real_run = subprocess.run
+subprocess.run = lambda *a, **k: subprocess.CompletedProcess(a[0], 0, json.dumps({"pid": 4242}), "")
 h.handle("activewindow>>steam_app_570,Dota 2"); h.handle("activewindow>>,"); h.handle("workspace>>2")
-check("Hyprland focus events", got == [("steam_app_570", "steam_app_570", "Dota 2"), ("", "", "")], got)
+subprocess.run = real_run
+check("Hyprland focus events (pid from hyprctl)",
+      got == [("steam_app_570", "steam_app_570", "Dota 2", 4242), ("", "", "", 0)], got)
 got.clear()
 s = focus.SwaySource(lambda *a: got.append(a))
-s.handle(json.dumps({"change": "focus", "container": {"focused": True, "app_id": "firefox", "name": "News"}}))
+s.handle(json.dumps({"change": "focus", "container": {"focused": True, "app_id": "firefox", "name": "News",
+                                                     "pid": 77}}))
 s.handle(json.dumps({"change": "title", "container": {"focused": True, "app_id": None,
                      "window_properties": {"class": "Steam", "instance": "steam"}, "name": "Library"}}))
 s.handle(json.dumps({"change": "title", "container": {"focused": False, "app_id": "x", "name": "bg"}}))
-check("Sway focus + title events", got == [("firefox", "firefox", "News"), ("Steam", "steam", "Library")], got)
-real_run = subprocess.run
+check("Sway focus + title events", got == [("firefox", "firefox", "News", 77), ("Steam", "steam", "Library", 0)], got)
 subprocess.run = lambda *a, **k: subprocess.CompletedProcess(
-    a[0], 0, 'WM_CLASS(STRING) = "steam_app_570", "steam_app_570"\n_NET_WM_NAME(UTF8_STRING) = "Dota 2"\n', "")
-check("X11 window info parse", focus.X11Source.window_info("0x1") == ("steam_app_570", "steam_app_570", "Dota 2"))
+    a[0], 0, 'WM_CLASS(STRING) = "steam_app_570", "steam_app_570"\n_NET_WM_NAME(UTF8_STRING) = "Dota 2"\n'
+    '_NET_WM_PID(CARDINAL) = 31337\n', "")
+check("X11 window info parse", focus.X11Source.window_info("0x1") == ("steam_app_570", "steam_app_570", "Dota 2", 31337))
 subprocess.run = real_run
 os.environ["XDG_CURRENT_DESKTOP"] = "GNOME"; os.environ["WAYLAND_DISPLAY"] = "wayland-0"
 check("GNOME Wayland honestly reported unsupported", focus.support()[0] is False)

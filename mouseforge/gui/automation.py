@@ -7,9 +7,29 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                              QLineEdit, QMenu, QPushButton, QTableWidget, QToolButton, QVBoxLayout, QWidget)
 
-from .. import autoswitch, profiles
+from .. import autoswitch, profiles, steam
 
-FIELDS = [("class", "App (window class)"), ("title", "Window title")]
+FIELDS = [("class", "App (window class)"), ("title", "Window title"), ("steam", "Steam game")]
+NOT_INSTALLED = " (not installed)"
+
+
+def steam_combo(pattern: str = "*", name: str = "") -> QComboBox:
+    """Pick a Steam game by name: "Any Steam game" plus the installed library."""
+    c = QComboBox()
+    c.addItem("Any Steam game", "*")
+    for g in steam.installed_games():
+        c.addItem(g["name"], g["appid"])
+    pattern = str(pattern or "*")
+    if c.findData(pattern) < 0:
+        c.addItem((name or f"Steam app {pattern}") + NOT_INSTALLED, pattern)
+    c.setCurrentIndex(c.findData(pattern))
+    c.setMaxVisibleItems(20)
+    return c
+
+
+def steam_choice(c: QComboBox) -> tuple[str, str]:
+    """(app id or "*", game name) from a steam_combo."""
+    return c.currentData() or "*", c.currentText().removesuffix(NOT_INSTALLED)
 
 
 class AutomationTab(QWidget):
@@ -70,11 +90,17 @@ class AutomationTab(QWidget):
         self.recent_menu.aboutToShow.connect(self._fill_recent)
         self.recent_btn.setMenu(self.recent_menu)
         row.addWidget(self.recent_btn)
+        self.steam_btn = QPushButton(QIcon.fromTheme("steam"), "Add Steam game")
+        self.steam_btn.setToolTip("Pick a game from your Steam library. Works for native and Proton games.")
+        self.steam_menu = QMenu(self)
+        self.steam_menu.aboutToShow.connect(self._fill_steam)
+        self.steam_btn.setMenu(self.steam_menu)
+        row.addWidget(self.steam_btn)
         row.addStretch()
         bl.addLayout(row)
-        hint = QLabel("Patterns are case-insensitive and support <b>*</b> wildcards. Steam/Proton games show up as "
-                      "<code>steam_app_&lt;id&gt;</code>, so <code>steam_app_*</code> matches every Steam game. "
-                      "Native apps use their name, e.g. <code>firefox</code>, <code>org.kde.dolphin</code>.")
+        hint = QLabel("Patterns are case-insensitive and support <b>*</b> wildcards. Apps use their name, e.g. "
+                      "<code>firefox</code>, <code>org.kde.dolphin</code>. For games, choose <b>Steam game</b> "
+                      "and pick it by name: native and Proton games are both recognised.")
         hint.setWordWrap(True)
         hint.setTextFormat(Qt.TextFormat.RichText)
         hint.setStyleSheet("color: palette(placeholder-text); font-size: 9pt;")
@@ -141,10 +167,8 @@ class AutomationTab(QWidget):
         for k, label in FIELDS:
             field.addItem(label, k)
         field.setCurrentIndex(max(0, field.findData(rule.get("field", "class"))))
-        field.activated.connect(self._save)
-        pat = QLineEdit(rule.get("pattern", ""))
-        pat.setPlaceholderText("e.g. steam_app_*  or  *Blender*")
-        pat.editingFinished.connect(self._save)
+        field.activated.connect(lambda _i, f=field: self._field_changed(f))
+        pat = self._pattern_widget(rule)
         prof = self._profile_combo(rule.get("profile", ""))
         rm = QToolButton()
         rm.setObjectName("icon")
@@ -157,6 +181,47 @@ class AutomationTab(QWidget):
             pat.setFocus()
         if not self._loading:
             self._save()
+
+    def _pattern_widget(self, rule: dict):
+        if rule.get("field") == "steam":
+            w = steam_combo(rule.get("pattern") or "*", rule.get("name", ""))
+            w.activated.connect(self._save)
+            return w
+        w = QLineEdit(rule.get("pattern", ""))
+        w.setPlaceholderText("e.g. firefox  or  *Blender*")
+        w.editingFinished.connect(self._save)
+        return w
+
+    def _field_changed(self, combo):
+        """Switching to/from "Steam game" swaps the pattern box for a game picker (and back)."""
+        for r in range(self.table.rowCount()):
+            if self.table.cellWidget(r, 0) is combo:
+                old = self.table.cellWidget(r, 1)
+                is_steam = combo.currentData() == "steam"
+                if is_steam != isinstance(old, QComboBox):
+                    keep = "" if isinstance(old, QComboBox) else old.text()
+                    self.table.setCellWidget(r, 1, self._pattern_widget(
+                        {"field": combo.currentData(), "pattern": "*" if is_steam else keep}))
+                break
+        self._save()
+
+    def _fill_steam(self):
+        self.steam_menu.clear()
+        first = self.names[0] if self.names else ""
+        add = lambda appid, name: self._add_rule({"field": "steam", "pattern": appid, "name": name,  # noqa: E731
+                                                  "profile": first})
+        self.steam_menu.addAction("Any Steam game").triggered.connect(lambda: add("*", "Any Steam game"))
+        recent = [w for w in autoswitch.recent_windows() if w.get("steam")]
+        if recent:
+            self.steam_menu.addSection("Played recently")
+            for w in recent[:5]:
+                n = steam.game_name(w["steam"])
+                self.steam_menu.addAction(n).triggered.connect(lambda _=False, a=w["steam"], n=n: add(a, n))
+        games = steam.installed_games()
+        self.steam_menu.addSection("Installed" if games else "No installed games found")
+        for g in games:
+            self.steam_menu.addAction(g["name"]).triggered.connect(
+                lambda _=False, a=g["appid"], n=g["name"]: add(a, n))
 
     def _remove(self, button):
         for r in range(self.table.rowCount()):
@@ -173,6 +238,12 @@ class AutomationTab(QWidget):
             a.setEnabled(False)
             return
         for w in recent[:20]:
+            if w.get("steam"):   # a Steam game: match it as one, by app id
+                n = steam.game_name(w["steam"])
+                a = self.recent_menu.addAction(f"{n}    —    Steam game")
+                a.triggered.connect(lambda _=False, i=w["steam"], n=n: self._add_rule(
+                    {"field": "steam", "pattern": i, "name": n, "profile": self.names[0] if self.names else ""}))
+                continue
             title = w.get("title", "")
             label = f"{w['class']}    —    {title[:50]}" if title else w["class"]
             a = self.recent_menu.addAction(label)
@@ -182,9 +253,14 @@ class AutomationTab(QWidget):
     def _collect(self) -> dict:
         rules = []
         for r in range(self.table.rowCount()):
-            pat = self.table.cellWidget(r, 1).text().strip()
-            prof = self.table.cellWidget(r, 2).currentData()
-            rules.append({"field": self.table.cellWidget(r, 0).currentData(), "pattern": pat, "profile": prof or ""})
+            field = self.table.cellWidget(r, 0).currentData()
+            w = self.table.cellWidget(r, 1)
+            prof = self.table.cellWidget(r, 2).currentData() or ""
+            if field == "steam" and isinstance(w, QComboBox):
+                appid, name = steam_choice(w)
+                rules.append({"field": "steam", "pattern": appid, "name": name, "profile": prof})
+            else:
+                rules.append({"field": field, "pattern": w.text().strip(), "profile": prof})
         return {"enabled": self.enabled.isChecked(), "default": self.default.currentData(),
                 "notify": self.notify.isChecked(), "rules": rules}
 

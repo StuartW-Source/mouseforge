@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from .. import appbuttons, autoswitch, devices, focus, osd, paths, profiles, watch
+from .. import appbuttons, autoswitch, devices, focus, osd, paths, profiles, steam, watch
 
 log = logging.getLogger("mouseforge.remap")
 
@@ -671,7 +671,7 @@ class FocusListener(threading.Thread):
 
         def on_call(_conn, _sender, _path, _iface, method, params, inv):
             inv.return_value(None)
-            if method == "WindowActivated":
+            if method in ("WindowActivated", "WindowFocused"):
                 try:
                     self.on_focus(*params.unpack())
                 except Exception as e:  # never let a handler error reach KWin
@@ -765,7 +765,7 @@ class Daemon:
         self._busy_logged: dict[str, str] = {}      # group -> grabber already reported (avoid log spam)
         self.running = True
         self.focus_lock = threading.Lock()
-        self.focus: tuple[str, str, str] | None = None
+        self.focus: tuple[str, str, str, str] | None = None   # class, resource name, title, Steam app id
         self.focus_at: float | None = None          # when focus last changed and hasn't been evaluated
         self.last_recorded = ""
         self.switcher = AutoSwitcher()
@@ -781,18 +781,20 @@ class Daemon:
         self.applied_focus = None                   # focus the per-app button overrides were last worked out for
 
     # -- per-app switching ---------------------------------------------------
-    def on_focus(self, cls: str, name: str, title: str):
-        """Called from the D-Bus thread (focus change or title change of the focused window)."""
+    def on_focus(self, cls: str, name: str, title: str, pid: int = 0):
+        """Called from the D-Bus / focus-source thread (focus change or title change of the focused window).
+        pid, where the desktop reports it, tells native Steam games apart (see steam.appid_for)."""
         if autoswitch.is_ignored(cls, name):
             return
+        appid = steam.appid_for(cls, name, pid)
         with self.focus_lock:
-            self.focus = (cls, name, title)
+            self.focus = (cls, name, title, appid)
             self.focus_at = time.monotonic()
         self.wake()
         if cls != self.last_recorded:   # title-only changes don't rewrite the recent list
             self.last_recorded = cls
             try:
-                autoswitch.record_recent(cls, name, title)
+                autoswitch.record_recent(cls, name, title, appid)
             except OSError:
                 pass
 
@@ -801,14 +803,14 @@ class Daemon:
             focus, self.focus_at = self.focus, None
         if not focus:
             return
-        cls, name, title = focus
+        cls, name, title, appid = (tuple(focus) + ("",))[:4]
         label = cls or "(desktop / no window)"
         for m in self.mice:
             cfg = autoswitch.load(m.id)
             if not cfg.get("enabled"):
                 continue
             g = m.group
-            target = autoswitch.matching_profile(cfg, cls, name, title)
+            target = autoswitch.matching_profile(cfg, cls, name, title, appid)
             if self.last_eval.get(g) == (cls, target):
                 continue   # same window, same outcome (e.g. only its title changed)
             self.last_eval[g] = (cls, target)

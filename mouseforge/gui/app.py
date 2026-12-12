@@ -1036,6 +1036,9 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _app_label(rule) -> str:
+        if rule.get("field") == "steam":
+            from .. import steam
+            return steam.rule_label(rule)
         return f"Title: {rule['pattern']}" if rule.get("field") == "title" else rule["pattern"]
 
     def _app_combo_picked(self, i):
@@ -1047,23 +1050,43 @@ class MainWindow(QMainWindow):
         self._set_app_view(i)
 
     def _add_app(self) -> bool:
-        from .. import autoswitch
+        from .. import autoswitch, steam
         seen, items = set(), []
+        games: dict[str, tuple[str, str]] = {}   # list entry -> (app id, name)
+
+        def add_game(appid, name):
+            label = f"Steam: {name}"
+            if label not in games:
+                games[label] = (appid, name)
+                items.append(label)
+
         for w in autoswitch.recent_windows():
+            if w.get("steam"):
+                add_game(w["steam"], steam.game_name(w["steam"]))
+                continue
             c = (w.get("class") or w.get("name") or "").strip()
             if c and c.lower() not in seen and not any(r["pattern"].lower() == c.lower() for r in self.app_rules):
                 seen.add(c.lower())
                 items.append(c)
-        pat, ok = QInputDialog.getItem(self, "Buttons in an app", "App (window class; wildcards like *steam* work).\n"
-                                       "Recently used apps are listed:", items, 0, True)
+        add_game("*", "any game")
+        for g in steam.installed_games():
+            add_game(g["appid"], g["name"])
+        pat, ok = QInputDialog.getItem(self, "Buttons in an app", "App (window class; wildcards like *steam* work)\n"
+                                       "or a Steam game. Recently used apps come first:", items, 0, True)
         pat = (pat or "").strip()
         if not ok or not pat:
             return False
+        field, name = "class", ""
+        if pat in games:
+            (pat, name), field = games[pat], "steam"
         for i, r in enumerate(self.app_rules):
-            if r["pattern"].lower() == pat.lower() and r.get("field", "class") == "class":
+            if r["pattern"].lower() == pat.lower() and r.get("field", "class") == field:
                 self.editing_app = i
                 return True
-        self.app_rules.append({"pattern": pat, "field": "class", "buttons": {}})
+        rule = {"pattern": pat, "field": field, "buttons": {}}
+        if name:
+            rule["name"] = "Any Steam game" if pat == "*" else name
+        self.app_rules.append(rule)
         self._mark_dirty()
         return True
 
@@ -1099,7 +1122,7 @@ class MainWindow(QMainWindow):
             self.app_combo.addItem(QIcon.fromTheme("list-add"), "Add an app…")
             self.app_combo.setCurrentIndex(self.editing_app)
             self.app_combo.blockSignals(False)
-            self.layer_hint.setText(f"What each input does in <b>{html.escape(rule['pattern'])}</b>. Grey entries "
+            self.layer_hint.setText(f"What each input does in <b>{html.escape(self._app_label(rule))}</b>. Grey entries "
                                     "follow the profile; change one to override it in this app only.")
         else:
             self.layer_hint.setText("Showing what each input does while the shift button is held; "
@@ -1180,7 +1203,7 @@ class MainWindow(QMainWindow):
         if self.editing_app is not None:
             rule = self.app_rules[self.editing_app]
             base = self.buttons_map.get(code)
-            dlg = ActionDialog(self, f"{label} in {rule['pattern']}", rule["buttons"].get(code, base),
+            dlg = ActionDialog(self, f"{label} in {self._app_label(rule)}", rule["buttons"].get(code, base),
                                profiles.list_profiles(self.ctx.mouse.id), stages, in_layer=True,
                                holdable=not code.startswith("WHEEL_"))
             if dlg.exec() and dlg.result_action is not None:

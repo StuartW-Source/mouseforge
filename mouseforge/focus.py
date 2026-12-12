@@ -1,7 +1,8 @@
 """Focused-window watchers for per-app profile switching, one per desktop.
 
-Each source calls on_focus(window_class, resource_name, title) whenever focus (or, where the
-desktop reports it, the focused window's title) changes; ("", "", "") means nothing is focused.
+Each source calls on_focus(window_class, resource_name, title, pid) whenever focus (or, where the
+desktop reports it, the focused window's title) changes; ("", "", "", 0) means nothing is focused.
+pid is 0 where the desktop doesn't say; it's only used to recognise native Steam games.
 
     KDE Plasma  -> small KWin script calling our D-Bus service (see autoswitch.py)
     Hyprland    -> the compositor's event socket (activewindow events)
@@ -144,7 +145,17 @@ class HyprlandSource(_ThreadSource):
     def handle(self, line: str):
         if line.startswith("activewindow>>"):
             cls, _, title = line[len("activewindow>>"):].partition(",")
-            self.on_focus(cls, cls, title)
+            self.on_focus(cls, cls, title, self._pid() if cls else 0)
+
+    @staticmethod
+    def _pid() -> int:
+        if not shutil.which("hyprctl"):
+            return 0
+        try:
+            out = subprocess.run(["hyprctl", "-j", "activewindow"], capture_output=True, text=True, timeout=1).stdout
+            return int(json.loads(out or "{}").get("pid") or 0)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return 0
 
 
 class SwaySource(_ThreadSource):
@@ -169,7 +180,7 @@ class SwaySource(_ThreadSource):
             return
         cls = c.get("app_id") or (c.get("window_properties") or {}).get("class") or ""
         inst = (c.get("window_properties") or {}).get("instance") or cls
-        self.on_focus(cls, inst, c.get("name") or "")
+        self.on_focus(cls, inst, c.get("name") or "", int(c.get("pid") or 0))
 
     def stop(self):
         super().stop()
@@ -195,24 +206,26 @@ class X11Source(_ThreadSource):
                     continue
                 last = wid
                 if int(wid, 16) == 0:
-                    self.on_focus("", "", "")
+                    self.on_focus("", "", "", 0)
                 else:
                     self.on_focus(*self.window_info(wid))
         finally:
             self.proc.terminate()
 
     @staticmethod
-    def window_info(wid: str) -> tuple[str, str, str]:
-        out = subprocess.run(["xprop", "-id", wid, "WM_CLASS", "_NET_WM_NAME"], capture_output=True, text=True,
-                             timeout=2).stdout
+    def window_info(wid: str) -> tuple[str, str, str, int]:
+        out = subprocess.run(["xprop", "-id", wid, "WM_CLASS", "_NET_WM_NAME", "_NET_WM_PID"], capture_output=True,
+                             text=True, timeout=2).stdout
         cls = inst = title = ""
+        m = re.search(r"_NET_WM_PID\([^)]*\) = (\d+)", out)
+        pid = int(m.group(1)) if m else 0
         m = re.search(r'WM_CLASS\([^)]*\) = "([^"]*)", "([^"]*)"', out)
         if m:
             inst, cls = m.group(1), m.group(2)
         m = re.search(r'_NET_WM_NAME\([^)]*\) = "(.*)"', out)
         if m:
             title = m.group(1)
-        return cls, inst, title
+        return cls, inst, title, pid
 
     def stop(self):
         super().stop()

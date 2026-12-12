@@ -201,7 +201,7 @@ def cmd_map(args):
     if src not in valid and not sends:   # keys from the mouse's own keyboard interface count too
         sys.exit(f"{m.name} has no input {src}. Available: {', '.join(sorted(valid))} "
                  f"(find others with: mouseforge debug buttons)")
-    app = (args.app or args.title or "").strip()
+    app = (args.app or args.title or getattr(args, "steam", None) or "").strip()
     if app and args.shift:
         sys.exit("--app/--title overrides apply to the normal layer only")
     if app and args.action.strip().lower() == "inherit":
@@ -215,7 +215,8 @@ def cmd_map(args):
         sys.exit(f"{action['type']} needs a button you can hold, not a wheel direction")
     name = _profile_for_edit(m)
     if app:
-        return _map_for_app(m, name, src, action, app, "title" if args.title else "class")
+        field = "title" if args.title else "steam" if getattr(args, "steam", None) else "class"
+        return _map_for_app(m, name, src, action, app, field)
     data = profiles.load(m.id, name)
     buttons, shift = data.get("buttons", {}), data.get("buttons_shift", {})
     target = shift if args.shift else buttons
@@ -239,12 +240,21 @@ def _map_for_app(m, name, src, action, pattern, field):
     from . import appbuttons
     if actions.is_layer(action):
         sys.exit("the shift button can't be set per app")
+    gname = ""
+    if field == "steam":
+        from . import steam
+        try:
+            pattern, gname = steam.find(pattern)
+        except ValueError as e:
+            sys.exit(f"error: {e}")
     data = profiles.load(m.id, name)
     rules = list(data.get("app_buttons") or [])
     rule = next((r for r in rules if r["pattern"].lower() == pattern.lower() and r.get("field", "class") == field),
                 None)
     if rule is None:
         rule = {"pattern": pattern, "field": field, "buttons": {}}
+        if gname:
+            rule["name"] = gname
         rules.append(rule)
     if action["type"] == "inherit":
         rule["buttons"].pop(src, None)
@@ -254,7 +264,7 @@ def _map_for_app(m, name, src, action, pattern, field):
         what = "normal (not remapped)" if action["type"] == appbuttons.PASS else actions.describe(action)
     profiles.save(m.id, name, device_name=m.name, hardware=data.get("hardware"), pointer=data.get("pointer"),
                   buttons=data.get("buttons", {}), app_buttons=rules)
-    where = f"windows titled '{pattern}'" if field == "title" else f"'{pattern}'"
+    where = f"windows titled '{pattern}'" if field == "title" else gname if field == "steam" else f"'{pattern}'"
     print(f"{src} in {where} -> {what}  (profile '{name}')")
     return 0
 
@@ -386,23 +396,47 @@ def cmd_rules(args):
         d = cfg.get("default")
         print("  when no rule matches: " + ("go back to the previous profile" if not d else
                                            "keep the current profile" if d == autoswitch.KEEP else f"use '{d}'"))
+        from . import steam
         for i, r in enumerate(cfg.get("rules", []), 1):
-            print(f"  {i}. {r.get('field', 'class')} ~ {r.get('pattern')!r:<28} -> {r.get('profile')}")
+            if r.get("field") == "steam":
+                what = f"steam ~ {steam.rule_label(r)}"
+            else:
+                what = f"{r.get('field', 'class')} ~ {r.get('pattern')!r}"
+            print(f"  {i}. {what:<36} -> {r.get('profile')}")
         if not cfg.get("rules"):
-            print("  (no rules) add one: mouseforge rules add 'steam_app_*' Gaming")
+            print("  (no rules) add one: mouseforge rules add --steam any Gaming")
         recent = autoswitch.recent_windows()[:8]
         if recent:
             print("\nRecently focused apps: " + ", ".join(w["class"] for w in recent))
+        return 0
+    if op == "games":
+        from . import steam
+        games = steam.installed_games()
+        if not games:
+            print("No installed Steam games found.")
+            return 1
+        for g in games:
+            print(f"  {g['appid']:>8}  {g['name']}")
+        print("\nUse one: mouseforge rules add --steam 'NAME or ID' PROFILE   (or --steam any)")
         return 0
     if op in ("on", "off"):
         cfg["enabled"] = op == "on"
     elif op == "add":
         if not args.pattern or not args.profile:
-            sys.exit("usage: mouseforge rules add PATTERN PROFILE [--title]")
+            sys.exit("usage: mouseforge rules add PATTERN PROFILE [--title | --steam]")
         if args.profile.lower() not in (n.lower() for n in profiles.list_profiles(m.id)):
             sys.exit(f"no profile {args.profile!r}; see `mouseforge profile list`")
-        cfg.setdefault("rules", []).append({"field": "title" if args.title else "class",
-                                            "pattern": args.pattern, "profile": args.profile})
+        if args.steam:
+            from . import steam
+            try:
+                appid, gname = steam.find(args.pattern)
+            except ValueError as e:
+                sys.exit(f"error: {e}")
+            rule = {"field": "steam", "pattern": appid, "name": gname, "profile": args.profile}
+            print(f"{gname} -> {args.profile}")
+        else:
+            rule = {"field": "title" if args.title else "class", "pattern": args.pattern, "profile": args.profile}
+        cfg.setdefault("rules", []).append(rule)
         cfg["enabled"] = True
     elif op == "remove":
         try:
@@ -691,6 +725,7 @@ def build_parser():
     s.add_argument("--app", metavar="PATTERN", help="only in this app (window class, wildcards allowed, e.g. firefox); "
                                                     "ACTION 'default' = not remapped there, 'inherit' = drop the override")
     s.add_argument("--title", metavar="PATTERN", help="only in windows whose title matches (e.g. '*YouTube*')")
+    s.add_argument("--steam", metavar="GAME", help="only in this Steam game (name, app id, or 'any')")
     s.set_defaults(fn=cmd_map)
 
     s = sub.add_parser("record", help="record a macro by doing it: keys and clicks until Esc",
@@ -722,11 +757,16 @@ def build_parser():
     s.set_defaults(fn=cmd_battery)
 
     s = sub.add_parser("rules", help="per-app automatic profile switching (KDE Plasma)",
-                       description="list | on | off | add PATTERN PROFILE [--title] | remove N | default previous|keep|PROFILE")
-    s.add_argument("op", choices=["list", "on", "off", "add", "remove", "default"])
-    s.add_argument("pattern", nargs="?", help="glob on the window class, e.g. 'steam_app_*' (or title with --title)")
+                       description="list | on | off | add PATTERN PROFILE [--title|--steam] | remove N | "
+                                   "default previous|keep|PROFILE | games (installed Steam games)")
+    s.add_argument("op", choices=["list", "on", "off", "add", "remove", "default", "games"])
+    s.add_argument("pattern", nargs="?", help="glob on the window class, e.g. 'firefox' (or title with --title, "
+                                              "or a Steam game's name / app id / 'any' with --steam)")
     s.add_argument("profile", nargs="?")
-    s.add_argument("--title", action="store_true", help="match the window title instead of the app class")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--title", action="store_true", help="match the window title instead of the app class")
+    g.add_argument("--steam", action="store_true", help="match a Steam game by name or app id ('any' = every game); "
+                                                        "`rules games` lists installed games")
     s.set_defaults(fn=cmd_rules)
 
     s = sub.add_parser("doctor", help="check your setup and show how to fix anything missing")
