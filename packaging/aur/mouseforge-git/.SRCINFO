@@ -20,6 +20,7 @@ pkgbase = mouseforge-git
 	optdepends = libratbag: hardware settings for Logitech, ASUS ROG, Roccat, many SteelSeries and older Glorious mice
 	optdepends = openrazer-daemon: hardware settings for Razer mice (add your user to the openrazer group)
 	optdepends = rivalcfg: hardware settings for SteelSeries mice
+	optdepends = solaar: hardware settings for Logitech MX, M-series and other mice libratbag lacks
 	optdepends = libnotify: notifications for profile switches and low battery
 	optdepends = xorg-xprop: per-app profiles on X11 desktops
 	provides = mouseforge
