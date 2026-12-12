@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from .. import appbuttons, autoswitch, devices, focus, osd, paths, profiles, steam, watch
+from .. import appbuttons, autoswitch, chords, devices, focus, osd, paths, profiles, steam, watch
 
 log = logging.getLogger("mouseforge.remap")
 
@@ -51,7 +51,8 @@ def grab_nodes(mouse, profile: dict) -> list:
     """Event nodes to grab: the pointer/button nodes, plus any other node of the same mouse that sends a
     remapped code (MMO side buttons often arrive as number keys on the mouse's keyboard interface)."""
     from .. import devices as _d
-    names = set(profile.get("buttons") or {}) | set(profile.get("buttons_shift") or {}) | appbuttons.names(profile)
+    names = (set(profile.get("buttons") or {}) | set(profile.get("buttons_shift") or {}) | appbuttons.names(profile)
+             | chords.names(profile.get("chords")))
     codes = {c for c in map(_d.code_of, names) if c is not None}
     return [e for e in mouse.events if e.is_pointer or e.mouse_buttons or (codes & e.keys)]
 
@@ -65,7 +66,7 @@ def wants_session(profile: dict | None) -> bool:
     """Does this profile need the mouse grabbed (remaps, or motion scaling)?"""
     from .. import motion
     return bool(profile and (profile.get("buttons") or profile.get("buttons_shift") or profile.get("app_buttons")
-                             or motion.clean(profile.get("motion"))))
+                             or chords.clean(profile.get("chords")) or motion.clean(profile.get("motion"))))
 
 
 class Session:
@@ -124,6 +125,11 @@ class Session:
         self.holding: set[str] = set()              # tap/hold sources whose hold action is active
         self.schedule = lambda when: None           # the daemon sets this: wake the loop at `when`
         self.layer = 0
+        self.chords: dict[str, list] = {}           # button -> [(partner, chord key, action, ms)]
+        self.chord_wait: dict[str, float] = {}      # chord button pressed, partner not yet: src -> deadline
+        self.chord_on: dict[str, tuple] = {}        # chord key -> (action, its two buttons) while it's down
+        self.chord_owner: dict[str, str] = {}       # button -> chord key it's part of right now
+        self.set_chords(profile.get("chords"))
         self.set_map(profile.get("buttons", {}), profile.get("buttons_shift", {}))
         self.set_motion(profile.get("motion"))
         log.info("grabbed %s (%s) with %d mapping(s): %s", mouse.name, ", ".join(d.path for d in self.devs),
@@ -143,7 +149,7 @@ class Session:
             self.reset_outputs()
         self.map = dict(mapping)
         self.shift_map = {k: v for k, v in (shift_mapping or {}).items() if not _actions().is_layer(v)}
-        names = set(self.map) | set(self.shift_map)
+        names = set(self.map) | set(self.shift_map) | set(self.chords)
         self.watched = {}
         for name in names:
             code = devices.code_of(name)
@@ -151,6 +157,17 @@ class Session:
                 self.watched[code] = name
         self.wheel_v = bool({"WHEEL_UP", "WHEEL_DOWN"} & names)
         self.wheel_h = bool({"WHEEL_LEFT", "WHEEL_RIGHT"} & names)
+
+    def set_chords(self, chord_list):
+        """Load the profile's chords (call set_map afterwards so their buttons are watched)."""
+        self.chord_list = chords.clean(chord_list)
+        self.chords = {}
+        for c in self.chord_list:
+            a, b = c["buttons"]
+            k = f"chord:{a}+{b}"
+            ms = c.get("ms", chords.CHORD_MS) / 1000
+            self.chords.setdefault(a, []).append((b, k, c["action"], ms))
+            self.chords.setdefault(b, []).append((a, k, c["action"], ms))
 
     def set_motion(self, motion_settings: dict | None):
         from .. import motion
@@ -184,6 +201,9 @@ class Session:
         self.gestures.clear()
         self.pending.clear()
         self.holding.clear()
+        self.chord_wait.clear()
+        self.chord_on.clear()
+        self.chord_owner.clear()
         self.layer = 0
         try:
             os.write(self.ui_fd, out)
@@ -259,7 +279,7 @@ class Session:
     def process(self, data: bytes):
         """Translate one batch of raw input_event structs and forward it to the virtual device."""
         types = data[16::EV_SIZE]          # low byte of each event's type
-        if not ((self.watched or self.pending) and _TYPE_KEY in types) and not (
+        if not ((self.watched or self.pending or self.chord_wait) and _TYPE_KEY in types) and not (
                 (self.snipers or self.gestures or self.wheel_v or self.wheel_h or self.scaling)
                 and _TYPE_REL in types):
             os.write(self.ui_fd, data)     # fast path: nothing to translate in this batch
@@ -274,22 +294,19 @@ class Session:
                 self._resolve_holds()   # another button pressed while a tap/hold button is down: it's a hold
             if t == EV_KEY and c in self.watched:
                 src = self.watched[c]
+                if src in self.chords and self._chord_event(src, v):
+                    continue
+                if self.chord_wait and v == 1:
+                    self._flush_chord_waits()    # an unrelated press: waiting buttons act normally first
                 if v == 1:
-                    action = self.lookup(src)
-                    self.pressed[src] = action   # remember: the release must undo exactly this
-                    if action:
-                        self._do(src, action, 1)
-                    else:
-                        out += raw
+                    self._press(src, raw)
                 elif v == 0:
-                    action = self.pressed.pop(src, None)
-                    if action:
-                        self._do(src, action, 0)
-                    else:
-                        out += raw
+                    self._release(src, raw)
                 elif not self.pressed.get(src):
                     out += raw                   # autorepeat of an unmapped press
                 continue
+            if self.chord_wait and t == EV_KEY and v == 1:
+                self._flush_chord_waits()
             if t == EV_REL:
                 if self.gestures and c in (REL_X, REL_Y):   # gesture held: the pointer stays put
                     i = 0 if c == REL_X else 1
@@ -323,6 +340,72 @@ class Session:
             out += raw
         if out:
             os.write(self.ui_fd, out)
+
+    def _press(self, src: str, raw=None):
+        action = self.lookup(src)
+        self.pressed[src] = action   # remember: the release must undo exactly this
+        if action:
+            self._do(src, action, 1)
+        else:
+            self._passthrough(src, 1, raw)
+
+    def _release(self, src: str, raw=None):
+        action = self.pressed.pop(src, None)
+        if action:
+            self._do(src, action, 0)
+        else:
+            self._passthrough(src, 0, raw)
+
+    def _passthrough(self, src: str, value: int, raw=None):
+        if raw is not None:
+            self.out += raw
+            return
+        code = devices.code_of(src)   # a delayed press: no original event to forward, so make one
+        if code is not None:
+            self._emit(EV_KEY, code, value)
+            self._syn()
+
+    # -- chords -------------------------------------------------------------------------------------
+    def _chord_event(self, src: str, v: int) -> bool:
+        """Handle a press/release of a button that's in a chord. True = consumed here."""
+        if v == 2:   # autorepeat: swallow while waiting or chorded
+            return src in self.chord_wait or src in self.chord_owner
+        if v == 1:
+            now = time.monotonic()
+            for partner, k, action, _ms in self.chords[src]:
+                if partner in self.chord_wait and k not in self.chord_on:
+                    del self.chord_wait[partner]
+                    self.chord_on[k] = (action, (src, partner))
+                    self.chord_owner[src] = self.chord_owner[partner] = k
+                    log.debug("%s: chord %s", self.mouse.name, k)
+                    self._do(k, action, 1)
+                    return True
+            if self.chord_wait:
+                self._flush_chord_waits()   # a different button first: those act normally
+            ms = max(ms for _p, _k, _a, ms in self.chords[src])
+            self.chord_wait[src] = now + ms
+            self.schedule(now + ms)
+            return True
+        # release
+        if src in self.chord_owner:
+            k = self.chord_owner.pop(src)
+            if k in self.chord_on:             # first of the two let go: the chord ends
+                action, _pair = self.chord_on.pop(k)
+                self._do(k, action, 0)
+            return True
+        if src in self.chord_wait:             # let go before a partner came: a normal click
+            del self.chord_wait[src]
+            self._press(src)
+            self._release(src)
+            return True
+        return False                           # pressed before the chord was set up, etc.: normal
+
+    def _flush_chord_waits(self, now: float | None = None):
+        """Waiting chord buttons whose time is up (all, without `now`) do their own action."""
+        for src, deadline in sorted(self.chord_wait.items(), key=lambda kv: kv[1]):
+            if now is None or now >= deadline:
+                del self.chord_wait[src]
+                self._press(src)
 
     def _emit(self, t, c, v):
         self.out += EVENT.pack(0, 0, t, c, v)
@@ -446,14 +529,16 @@ class Session:
                 self._run_part(src, "hold", action.get("hold"), 1)
 
     def next_deadline(self) -> float | None:
-        return min((d for _a, d in self.pending.values()), default=None)
+        return min([d for _a, d in self.pending.values()] + list(self.chord_wait.values()), default=None)
 
     def tick(self, now: float):
-        """Called by the daemon's timer: holds whose time is up start now."""
-        if not self.pending:
+        """Called by the daemon's timer: holds whose time is up start now, and chord buttons whose
+        partner never came act normally."""
+        if not (self.pending or self.chord_wait):
             return
         out = self.out = bytearray()
         self._resolve_holds(now)
+        self._flush_chord_waits(now)
         if out:
             try:
                 os.write(self.ui_fd, out)
@@ -926,7 +1011,9 @@ class Daemon:
                 continue
             shift = {k: v for k, v in (prof.get("buttons_shift") or {}).items() if not _actions().is_layer(v)}
             eff = appbuttons.effective(prof, self._focus())
-            if eff != s.map or shift != s.shift_map:
+            new_chords = chords.clean(prof.get("chords"))
+            if eff != s.map or shift != s.shift_map or new_chords != s.chord_list:
+                s.set_chords(new_chords)
                 s.set_map(eff, prof.get("buttons_shift", {}))
                 log.info("%s: button map updated (%s%s)", m.name, ", ".join(s.map),
                          f"; shift layer: {', '.join(s.shift_map)}" if s.shift_map else "")
@@ -1094,7 +1181,7 @@ class Daemon:
 
     def _run_timers(self, now: float):
         for s in self.sessions.values():
-            if s.pending:
+            if s.pending or s.chord_wait:
                 s.tick(now)
         with self.focus_lock:
             focus_due = self.focus_at is not None and now - self.focus_at >= FOCUS_SETTLE

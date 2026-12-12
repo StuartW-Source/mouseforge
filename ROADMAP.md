@@ -23,7 +23,7 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Functionality
 
-- [ ] Chorded buttons (e.g. left + right together = a separate action)
+- [x] Chorded buttons (e.g. left + right together = a separate action)
 - [x] Macro recorder that captures keystrokes, clicks and timing
 - [ ] Lighting sync across all supported devices, optionally following the desktop accent colour
 - [ ] Onboard profile slots shown and named in the GUI where the driver supports it
@@ -50,7 +50,7 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Shipped
 
-- [x] Unreleased: battery history and time left, macro recorder, game-aware profiles
+- [x] Unreleased: battery history and time left, macro recorder, game-aware profiles, chorded buttons
 - [x] 1.2.0: on-screen display (incl. the mouse's own DPI button), per-app button overrides, gestures, tap vs hold
 - [x] 1.1.0: any button on any mouse (buttons 9+, MMO keyboard-interface buttons, Detect a button),
       sensitivity/scroll multipliers on any desktop, scroll by holding a button, Solaar backend, Corsair

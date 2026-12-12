@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QListWidget, QStackedWidge
                              QSizePolicy, QSpinBox, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QToolButton,
                              QVBoxLayout, QWidget)
 
-from .. import APP_NAME, __version__, devices, motion, paths, profiles, settings
+from .. import APP_NAME, __version__, chords, devices, motion, paths, profiles, settings
 from ..backends import BackendError, context_for
 from ..remap import actions
 from .action_dialog import ActionDialog
@@ -75,6 +75,7 @@ class MainWindow(QMainWindow):
         self.editing_shift = False
         self.app_rules: list[dict] = []           # per-app button overrides of this profile
         self.editing_app: int | None = None       # index into app_rules while the "In an app" view is shown
+        self.chord_list: list[dict] = []          # two-button chords of this profile
         self.dirty = False
         self._loading = False
         self.tray = None
@@ -593,6 +594,36 @@ class MainWindow(QMainWindow):
         detect_row.addWidget(detect)
         detect_row.addStretch()
         lay.addLayout(detect_row)
+        box = QGroupBox("Chords (two buttons together)")
+        cl = QVBoxLayout(box)
+        self.chord_table = QTableWidget(0, 4)
+        self.chord_table.setHorizontalHeaderLabels(["Buttons", "Action", "", ""])
+        self.chord_table.verticalHeader().setVisible(False)
+        hh = self.chord_table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        hh.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        for col, width in ((2, 110), (3, 44)):
+            hh.setSectionResizeMode(col, QHeaderView.ResizeMode.Fixed)
+            hh.resizeSection(col, width)
+        self.chord_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.chord_table.setShowGrid(False)
+        self.chord_table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.chord_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.chord_table.verticalHeader().setDefaultSectionSize(46)
+        self.chord_table.cellDoubleClicked.connect(lambda r, _c: self._edit_chord(r))
+        cl.addWidget(self.chord_table)
+        self.chord_empty = QLabel("No chords yet. A chord runs an action when two buttons are pressed together, "
+                                  "e.g. back + forward = play/pause; each button still works on its own.")
+        self.chord_empty.setObjectName("hint")
+        self.chord_empty.setWordWrap(True)
+        cl.addWidget(self.chord_empty)
+        crow = QHBoxLayout()
+        add_chord = QPushButton(QIcon.fromTheme("list-add"), "Add chord…")
+        add_chord.clicked.connect(lambda: self._edit_chord(None))
+        crow.addWidget(add_chord)
+        crow.addStretch()
+        cl.addLayout(crow)
+        lay.addWidget(box)
         note = QLabel("Remaps are software-based (evdev/uinput), work with any mouse, and are saved with the profile. "
                       "Buttons handled inside the mouse (like the DPI button) don't reach the computer and can't be "
                       "remapped this way.")
@@ -1172,6 +1203,56 @@ class MainWindow(QMainWindow):
             b.setEnabled(not ((self.editing_shift or rule is not None) and is_shift_button))
             b.clicked.connect(lambda _=False, row=r: self._edit_button(row))
             self.btn_table.setCellWidget(r, 2, b)
+        self._fill_chords()
+
+    def _fill_chords(self):
+        self.chord_table.setRowCount(len(self.chord_list))
+        for r, c in enumerate(self.chord_list):
+            it = QTableWidgetItem(chords.label(c))
+            it.setToolTip(" + ".join(c["buttons"]))
+            self.chord_table.setItem(r, 0, it)
+            ai = QTableWidgetItem(actions.describe(c["action"]))
+            f = ai.font()
+            f.setBold(True)
+            ai.setFont(f)
+            self.chord_table.setItem(r, 1, ai)
+            b = QPushButton("Change")
+            b.setObjectName("small")
+            b.clicked.connect(lambda _=False, row=r: self._edit_chord(row))
+            self.chord_table.setCellWidget(r, 2, b)
+            rm = QToolButton()
+            rm.setObjectName("icon")
+            rm.setText("✕")
+            rm.setToolTip("Remove chord")
+            rm.clicked.connect(lambda _=False, row=r: self._remove_chord(row))
+            self.chord_table.setCellWidget(r, 3, rm)
+        self.chord_table.setVisible(bool(self.chord_list))
+        self.chord_table.setFixedHeight(30 + 46 * len(self.chord_list))
+        self.chord_empty.setVisible(not self.chord_list)
+
+    def _edit_chord(self, row):
+        if not self.ctx:
+            return
+        from .chord_dialog import ChordDialog
+        current = self.chord_list[row] if row is not None else None
+        taken = {chords.key(c["buttons"]) for i, c in enumerate(self.chord_list) if i != row}
+        inputs = list(self.ctx.mouse.buttons) + [(c, devices.code_label(c)) for c in self.learned_buttons]
+        stages = len(self.dpi_editor.get()) if self.dpi_editor else 0
+        dlg = ChordDialog(self, inputs, current, taken, profiles.list_profiles(self.ctx.mouse.id), stages)
+        if not dlg.exec() or not dlg.result:
+            return
+        if row is None:
+            self.chord_list.append(dlg.result)
+        else:
+            self.chord_list[row] = dlg.result
+        self._fill_chords()
+        self._mark_dirty()
+
+    def _remove_chord(self, row):
+        if 0 <= row < len(self.chord_list):
+            del self.chord_list[row]
+            self._fill_chords()
+            self._mark_dirty()
 
     def _detect_button(self):
         if not self.ctx:
@@ -1269,7 +1350,8 @@ class MainWindow(QMainWindow):
         mot = motion.clean({k: w.get() for k, w in self.motion_widgets.items()})
         from .. import appbuttons
         return {"hardware": hw, "pointer": ptr, "buttons": dict(self.buttons_map), "buttons_shift": shift,
-                "motion": mot, "app_buttons": appbuttons.clean(self.app_rules)}
+                "motion": mot, "app_buttons": appbuttons.clean(self.app_rules),
+                "chords": chords.clean(self.chord_list)}
 
     def show_values(self, values: dict):
         self._loading = True
@@ -1291,6 +1373,7 @@ class MainWindow(QMainWindow):
             self.shift_map = dict(values.get("buttons_shift", {}))
             import copy
             self.app_rules = copy.deepcopy(values.get("app_buttons") or [])
+            self.chord_list = copy.deepcopy(values.get("chords") or [])
             self._fill_buttons()
         finally:
             self._loading = False
@@ -1307,6 +1390,7 @@ class MainWindow(QMainWindow):
         cur["buttons_shift"] = (data or {}).get("buttons_shift", {})
         cur["motion"] = (data or {}).get("motion", {})
         cur["app_buttons"] = (data or {}).get("app_buttons", [])
+        cur["chords"] = (data or {}).get("chords", [])
         self.show_values(cur)
         self._set_clean()
 
@@ -1342,13 +1426,13 @@ class MainWindow(QMainWindow):
         old_data = (profiles.load(dev, active) or {}) if active else {}
         # ...and so does motion scaling, which the same service applies
         old = (old_data.get("buttons", {}), old_data.get("buttons_shift", {}), motion.clean(old_data.get("motion")),
-               old_data.get("app_buttons", []))
-        if (vals["buttons"], vals["buttons_shift"], vals["motion"], vals["app_buttons"]) != old:
+               old_data.get("app_buttons", []), old_data.get("chords", []))
+        if (vals["buttons"], vals["buttons_shift"], vals["motion"], vals["app_buttons"], vals["chords"]) != old:
             if not active:
                 active = "Default"
                 profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=vals["hardware"],
                               pointer=vals["pointer"], buttons=vals["buttons"], buttons_shift=vals["buttons_shift"],
-                              motion=vals["motion"], app_buttons=vals["app_buttons"])
+                              motion=vals["motion"], app_buttons=vals["app_buttons"], chords=vals["chords"])
                 profiles.set_active(dev, active)
                 self.say(f"Created profile '{active}' to hold the button mappings and multipliers")
                 self._refresh_profiles()
@@ -1357,7 +1441,7 @@ class MainWindow(QMainWindow):
                 profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=data.get("hardware"),
                               pointer=data.get("pointer"), buttons=vals["buttons"],
                               buttons_shift=vals["buttons_shift"], motion=vals["motion"],
-                              app_buttons=vals["app_buttons"])
+                              app_buttons=vals["app_buttons"], chords=vals["chords"])
                 self.say(f"Button mappings and multipliers saved to profile '{active}'")
         self._set_clean("<span style='color:#27ae60'>✓ Applied</span>")
 
@@ -1371,6 +1455,7 @@ class MainWindow(QMainWindow):
         cur["buttons_shift"] = data.get("buttons_shift", {})
         cur["motion"] = data.get("motion", {})
         cur["app_buttons"] = data.get("app_buttons", [])
+        cur["chords"] = data.get("chords", [])
         self.show_values(cur)
         self._set_clean(f"Profile '{name}'")
 
@@ -1461,7 +1546,7 @@ class MainWindow(QMainWindow):
         ptr = self.ctx.pointer.clean(vals["pointer"]) if self.ctx.pointer else {}
         p = profiles.save(self.ctx.mouse.id, name, device_name=self.ctx.mouse.name, hardware=hw, pointer=ptr,
                           buttons=vals["buttons"], buttons_shift=vals["buttons_shift"], motion=vals["motion"],
-                          app_buttons=vals["app_buttons"])
+                          app_buttons=vals["app_buttons"], chords=vals["chords"])
         self.say(f"Saved profile '{name}' -> {p}")
         profiles.set_active(self.ctx.mouse.id, name)   # buttons are already in this profile
         if self.dirty and not self._apply_device(vals):

@@ -77,9 +77,10 @@ class KeyRecorder(QLineEdit):
 
 class ActionDialog(QDialog):
     def __init__(self, parent, input_label: str, action: dict | None, profile_names: list[str], dpi_stages: int,
-                 in_layer: bool = False, holdable: bool = True, nested: bool | str = False):
+                 in_layer: bool = False, holdable: bool = True, nested: bool | str = False, chord: bool = False):
         """holdable=False for wheel directions (nothing hold-only); nested=True for a gesture's parts or a tap
-        half, nested="hold" for the hold half of a tap/hold button (sniper and shift allowed)."""
+        half, nested="hold" for the hold half of a tap/hold button (sniper and shift allowed);
+        chord=True for what two buttons do together (no "default", shift, gesture or tap/hold)."""
         super().__init__(parent)
         self._profiles, self._stages = profile_names, dpi_stages
         self.setWindowTitle(f"Remap: {input_label}")
@@ -90,6 +91,11 @@ class ActionDialog(QDialog):
         self.type = QComboBox()
         excluded = ({"gesture", "taphold"} if nested == "hold" else
                     set(actions.HOLD_ONLY) if nested or not holdable else set())
+        if chord:
+            from ..chords import NOT_FOR_CHORDS
+            excluded |= NOT_FOR_CHORDS
+            if action.get("type") in NOT_FOR_CHORDS:
+                action = {"type": "keys", "keys": []}
         types = [t for t in actions.ACTION_TYPES
                  if (t[0] != "dpi" or dpi_stages) and not (t[0] == "layer" and in_layer) and t[0] not in excluded]
         for key, label in types:

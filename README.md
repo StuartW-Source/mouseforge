@@ -104,6 +104,9 @@ On top of that:
   per-app button overrides, instead of typing window classes. Native and Proton games are both
   recognised: Proton windows by their `steam_app_<id>` class, native ones by the app id Steam gives the
   game's process. The installed library is read from every Steam library drive (Flatpak Steam too).
+- **Chords:** press two buttons together for a separate action (e.g. back + forward = play/pause).
+  Each button still does its own job when pressed alone; chord buttons wait a short window (60 ms by
+  default, adjustable) for their partner, and buttons in no chord are never delayed.
 - **Shift layer:** set one button to "Shift layer (hold)" and every other button and wheel direction
   gets a second mapping while it's held (e.g. wheel = volume normally, track skip with shift).
 - **Mouse tester** (**Test mouse** in the app): measures the real polling rate from kernel timestamps and
@@ -234,6 +237,8 @@ mouseforge map forward layer                     # forward = shift button...
 mouseforge map wheel_up keys:next --shift        # ...so wheel up skips tracks while it's held
 mouseforge map left 'macro-repeat:click left, wait 40' --shift   # rapid-fire while shift is held
 mouseforge map middle "macro:ctrl+c, wait 80, ctrl+v"
+mouseforge chord add back forward keys:playpause   # both together = play/pause
+mouseforge chord list
 mouseforge record                       # do it once, press Esc: prints the macro
 mouseforge record --map back --mode repeat --timing 40   # record straight onto a button
 mouseforge map back default                      # undo a remap
@@ -332,6 +337,7 @@ mouseforge/
   motion.py             sensitivity / scroll multipliers applied by the remap service
   appbuttons.py         per-app button overrides inside a profile
   steam.py              Steam library reader and which-game-is-this-window
+  chords.py             two-button chords stored in a profile
   battery_history.py    battery samples (recorded every 5 min by the service) and the time-left estimate
   osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check

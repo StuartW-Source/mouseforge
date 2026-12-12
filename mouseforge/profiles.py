@@ -51,12 +51,13 @@ def _clean_buttons(buttons: dict | None) -> dict:
 
 def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | None = None,
          pointer: dict | None = None, buttons: dict | None = None, buttons_shift: dict | None = None,
-         motion: dict | None = None, app_buttons: list | None = None) -> Path:
-    """buttons_shift / motion / app_buttons = None keep whatever the profile already has."""
+         motion: dict | None = None, app_buttons: list | None = None, chords: list | None = None) -> Path:
+    """buttons_shift / motion / app_buttons / chords = None keep whatever the profile already has."""
     from . import appbuttons
+    from . import chords as _chords
     from . import motion as _motion
     from .remap import actions as _actions
-    if buttons_shift is None or motion is None or app_buttons is None:
+    if buttons_shift is None or motion is None or app_buttons is None or chords is None:
         old = load(device_id, name) or {}
         if buttons_shift is None:
             buttons_shift = old.get("buttons_shift", {})
@@ -64,6 +65,8 @@ def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | N
             motion = old.get("motion", {})
         if app_buttons is None:
             app_buttons = old.get("app_buttons", [])
+        if chords is None:
+            chords = old.get("chords", [])
     data = {
         "name": name,
         "device": device_id,
@@ -75,6 +78,7 @@ def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | N
                           if not _actions.is_layer(v)},
         "motion": _motion.clean(motion),
         "app_buttons": appbuttons.clean(app_buttons),
+        "chords": _chords.clean(chords),
     }
     p = profile_path(device_id, name)
     paths.write_json(p, data)
@@ -165,7 +169,8 @@ def import_profile(device_id: str, path, name: str | None = None, device_name: s
          hardware=data.get("hardware") or {}, pointer=data.get("pointer") or {},
          buttons=data.get("buttons") or {}, buttons_shift=data.get("buttons_shift") or {},
          motion=data.get("motion") if isinstance(data.get("motion"), dict) else {},
-         app_buttons=data.get("app_buttons") if isinstance(data.get("app_buttons"), list) else [])
+         app_buttons=data.get("app_buttons") if isinstance(data.get("app_buttons"), list) else [],
+         chords=data.get("chords") if isinstance(data.get("chords"), list) else [])
     return final, notes
 
 
@@ -176,7 +181,8 @@ def duplicate(device_id: str, name: str, new_name: str | None = None) -> str:
     final = unique_name(device_id, new_name or f"{data['name']} copy")
     save(device_id, final, device_name=data.get("device_name", ""), hardware=data.get("hardware"),
          pointer=data.get("pointer"), buttons=data.get("buttons"), buttons_shift=data.get("buttons_shift") or {},
-         motion=data.get("motion") or {}, app_buttons=data.get("app_buttons") or [])
+         motion=data.get("motion") or {}, app_buttons=data.get("app_buttons") or [],
+         chords=data.get("chords") or [])
     return final
 
 

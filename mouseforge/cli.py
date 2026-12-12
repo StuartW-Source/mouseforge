@@ -188,14 +188,20 @@ def cmd_get(args):
     return 0
 
 
+BUTTON_WORDS = {"LEFT": "BTN_LEFT", "RIGHT": "BTN_RIGHT", "MIDDLE": "BTN_MIDDLE", "BACK": "BTN_SIDE",
+                "SIDE": "BTN_SIDE", "FORWARD": "BTN_EXTRA", "EXTRA": "BTN_EXTRA"}
+
+
+def _button_name(text: str) -> str:
+    src = text.strip()
+    src = BUTTON_WORDS.get(src.upper(), src)
+    return src if src.startswith("BTN_0x") else src.upper()
+
+
 def cmd_map(args):
     m = _pick(args)
     valid = {code for code, _ in m.buttons}
-    src = args.button.strip()
-    src = {"LEFT": "BTN_LEFT", "RIGHT": "BTN_RIGHT", "MIDDLE": "BTN_MIDDLE", "BACK": "BTN_SIDE",
-           "SIDE": "BTN_SIDE", "FORWARD": "BTN_EXTRA", "EXTRA": "BTN_EXTRA"}.get(src.upper(), src)
-    if not src.startswith("BTN_0x"):
-        src = src.upper()
+    src = _button_name(args.button)
     code = devices.code_of(src)
     sends = any(code in e.keys for e in m.events) if code is not None else False
     if src not in valid and not sends:   # keys from the mouse's own keyboard interface count too
@@ -233,6 +239,54 @@ def cmd_map(args):
                   buttons=buttons, buttons_shift=shift)
     print(f"{src}{' (shift layer)' if args.shift else ''} -> {actions.describe(action)}  (profile '{name}')")
     print("The remap daemon applies this; make sure it's running: systemctl --user status mouseforge-remap")
+    return 0
+
+
+def cmd_chord(args):
+    """Two buttons pressed together run an action: list | add A B ACTION [--ms N] | remove A B."""
+    from . import chords
+    m = _pick(args)
+    name = _profile_for_edit(m)
+    data = profiles.load(m.id, name)
+    current = chords.clean(data.get("chords"))
+    if args.op == "list":
+        if not current:
+            print(f"No chords in profile '{name}'. Add one: mouseforge chord add back forward keys:playpause")
+        for c in current:
+            extra = f"  (window {c['ms']} ms)" if c.get("ms") else ""
+            print(f"  {chords.label(c):<46} -> {actions.describe(c['action'])}{extra}")
+        return 0
+    if len(args.buttons) < 2:
+        sys.exit(f"usage: mouseforge chord {args.op} BUTTON BUTTON" + (" ACTION" if args.op == "add" else ""))
+    a, b = (_button_name(x) for x in args.buttons[:2])
+    valid = {code for code, _ in m.buttons}
+    for x in (a, b):
+        if x not in valid and devices.code_of(x) is None:
+            sys.exit(f"{m.name} has no button {x}. Available: {', '.join(sorted(c for c in valid if 'WHEEL' not in c))}")
+    if a == b or "WHEEL" in a + b:
+        sys.exit("a chord needs two different buttons (not wheel directions)")
+    k = chords.key([a, b])
+    rest = [c for c in current if chords.key(c["buttons"]) != k]
+    if args.op == "remove":
+        if len(rest) == len(current):
+            sys.exit(f"no chord {a} + {b} in profile '{name}'")
+        print(f"removed chord {chords.label({'buttons': list(k)})}")
+    else:
+        if len(args.buttons) != 3:
+            sys.exit("usage: mouseforge chord add BUTTON BUTTON ACTION   e.g. chord add back forward keys:playpause")
+        try:
+            action = actions.parse_cli_action(args.buttons[2])
+        except ValueError as e:
+            sys.exit(f"error: {e}")
+        if action["type"] in chords.NOT_FOR_CHORDS:
+            sys.exit(f"'{action['type']}' can't be a chord's action")
+        entry = {"buttons": list(k), "action": action}
+        if args.ms:
+            entry["ms"] = args.ms
+        rest.append(entry)
+        print(f"{chords.label(entry)} -> {actions.describe(action)}  (profile '{name}')")
+    profiles.save(m.id, name, device_name=m.name, hardware=data.get("hardware"), pointer=data.get("pointer"),
+                  buttons=data.get("buttons", {}), chords=rest)
     return 0
 
 
@@ -727,6 +781,14 @@ def build_parser():
     s.add_argument("--title", metavar="PATTERN", help="only in windows whose title matches (e.g. '*YouTube*')")
     s.add_argument("--steam", metavar="GAME", help="only in this Steam game (name, app id, or 'any')")
     s.set_defaults(fn=cmd_map)
+
+    s = sub.add_parser("chord", help="two buttons pressed together run an action: `chord list`, "
+                                     "`chord add back forward keys:playpause`, `chord remove back forward`")
+    s.add_argument("op", choices=["list", "add", "remove"])
+    s.add_argument("buttons", nargs="*", metavar="BUTTON BUTTON [ACTION]",
+                   help="two buttons (back, forward, middle, BTN_TASK…) and, for add, an ACTION as in `map`")
+    s.add_argument("--ms", type=int, metavar="N", help="how long to wait for the second button (20-250, default 60)")
+    s.set_defaults(fn=cmd_chord)
 
     s = sub.add_parser("record", help="record a macro by doing it: keys and clicks until Esc",
                        description="Records every keyboard and mouse (nothing is blocked), prints the macro, "

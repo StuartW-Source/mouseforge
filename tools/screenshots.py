@@ -76,12 +76,14 @@ def write_demo_config():
                   app_buttons=[{"pattern": "firefox", "field": "class", "buttons": {
                       "BTN_SIDE": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_W"]},
                       "WHEEL_LEFT": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_TAB"]},
-                      "WHEEL_RIGHT": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_TAB"]}}}])
+                      "WHEEL_RIGHT": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_TAB"]}}}],
+                  chords=[{"buttons": ["BTN_EXTRA", "BTN_SIDE"], "action": {"type": "keys", "keys": ["KEY_PLAYPAUSE"]}},
+                          {"buttons": ["BTN_LEFT", "BTN_RIGHT"], "action": {"type": "dpi", "target": "next"}}])
     profiles.save(GLORIOUS_ID, "Precision", device_name="Glorious Model D 2 PRO",
                   hardware=dict(hw, active_stage=1), pointer=dict(ptr, speed=-0.3))
     profiles.set_active(GLORIOUS_ID, "Gaming")
     autoswitch.save(GLORIOUS_ID, {"enabled": True, "default": None, "notify": True, "rules": [
-        {"field": "class", "pattern": "steam_app_*", "profile": "Gaming"},
+        {"field": "steam", "pattern": "*", "name": "Any Steam game", "profile": "Gaming"},
         {"field": "class", "pattern": "org.blender.Blender", "profile": "Precision"},
         {"field": "title", "pattern": "*Krita*", "profile": "Precision"},
     ]})
