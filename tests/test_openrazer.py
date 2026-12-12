@@ -5,9 +5,10 @@ import subprocess
 import sys
 import tempfile
 
-from _common import ROOT, Checker, isolate
+from _common import private_bus_if_taken, ROOT, Checker, isolate
 
 isolate()
+private_bus_if_taken("org.razer")
 log = tempfile.mktemp(prefix="mf-razer-calls-")
 open(log, "w").close()
 p = subprocess.Popen([sys.executable, str(ROOT / "tools/fake_openrazer.py"), log], stdout=subprocess.PIPE,
@@ -34,6 +35,8 @@ try:
                                                    "logo_color", "logo_brightness", "scroll_effect", "scroll_color"},
           sorted(caps))
     check("no brightness for scroll (no method)", "scroll_brightness" not in caps)
+    check("left side zone discovered", [o[0] for o in caps["left_effect"].params["options"]] == ["static", "spectrum", "off"]
+          and "left_brightness" not in caps)
     check("scroll offers only static/off", [o[0] for o in caps["scroll_effect"].params["options"]] == ["static", "off"])
     check("max DPI from device", caps["dpi_stages"].params["max"] == 20000)
     r = ctx.hardware.read()

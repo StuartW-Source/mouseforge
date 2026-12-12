@@ -58,7 +58,11 @@ VENDORS: dict[int, tuple[str, tuple[str, ...], str]] = {
              "Chromium-based browser (it uses WebHID)."),
     0x093A: ("Pixart (generic)", (), "Generic sensor/controller vendor ID used by many budget mice."),
     0x24AE: ("Rapoo", (), ""),
-    0x04D9: ("Holtek (generic)", (), "Generic controller vendor ID used by many budget gaming mice."),
+    0x04D9: ("Holtek (generic)", ("libratbag",),
+             "Generic controller vendor ID used by many budget gaming mice; libratbag supports only the "
+             "Mars Gaming MM4 among them."),
+    0x28DA: ("G.Skill", ("libratbag",), "libratbag supports the MX-780."),
+    0x1EA7: ("Etekcity (generic)", ("libratbag",), "libratbag supports the Scroll Alpha."),
     0x1D50: ("OpenMoko (open hardware)", ("libratbag",), "openinput-based mice are supported by libratbag."),
     0x045E: ("Microsoft", (), ""),
     0x413C: ("Dell", (), ""),

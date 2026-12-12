@@ -17,6 +17,8 @@ IF_RES = "org.freedesktop.ratbag1.Resolution"
 IF_LED = "org.freedesktop.ratbag1.Led"
 # ratbag LED modes
 LED_MODES = {0: ("off", "Off"), 1: ("solid", "Solid colour"), 2: ("cycle", "Colour cycle"), 3: ("breathing", "Breathing")}
+LED_DEPTH_MONOCHROME = 0   # ratbagd Led.ColorDepth
+RES_CAP_DISABLE = 2        # ratbagd Resolution.Capabilities: the slot can be switched off
 LED_MODE_IDS = {v[0]: k for k, v in LED_MODES.items()}
 
 
@@ -151,10 +153,17 @@ class Ratbag(Backend):
                 r0 = _Obj(self.bus, res_paths[0], IF_RES)
                 allowed = sorted(int(x) for x in r0.get("Resolutions")) or [400, 800, 1600]
                 step = min((b - a for a, b in zip(allowed, allowed[1:]) if b > a), default=50)
-                caps.append(Capability("dpi_stages", "DPI stages", "dpi_stages", "performance",
-                                       {"min": allowed[0], "max": allowed[-1], "step": step,
-                                        "max_stages": len(res_paths), "colors": False},
-                                       help=f"This mouse has {len(res_paths)} resolution slots."))
+                try:
+                    can_disable = RES_CAP_DISABLE in [int(c) for c in r0.get("Capabilities")]
+                except Exception:
+                    can_disable = True
+                params = {"min": allowed[0], "max": allowed[-1], "step": step,
+                          "max_stages": len(res_paths), "colors": False}
+                note = f"This mouse has {len(res_paths)} resolution slots."
+                if not can_disable:   # every slot is always in the DPI-button cycle
+                    params["min_stages"] = len(res_paths)
+                    note += " It can't switch slots off, so each one needs a DPI."
+                caps.append(Capability("dpi_stages", "DPI stages", "dpi_stages", "performance", params, help=note))
                 caps.append(Capability("active_stage", "Active DPI stage", "int", "performance",
                                        {"min": 1, "max": len(res_paths), "step": 1}))
             rates = sorted(int(x) for x in (prof.get("ReportRates") or []))
@@ -181,7 +190,12 @@ class Ratbag(Backend):
                 name = f"LED {i + 1}" if len(prof.get("Leds")) > 1 else "Lighting"
                 if opts:
                     caps.append(Capability(f"led{i}_effect", f"{name} effect", "choice", "lighting", {"options": opts}))
-                caps.append(Capability(f"led{i}_color", f"{name} colour", "color", "lighting"))
+                try:
+                    mono = int(led.get("ColorDepth")) == LED_DEPTH_MONOCHROME
+                except Exception:
+                    mono = False
+                if not mono:   # single-colour LEDs only take effect and brightness
+                    caps.append(Capability(f"led{i}_color", f"{name} colour", "color", "lighting"))
                 try:
                     led.get("Brightness")
                     caps.append(Capability(f"led{i}_brightness", f"{name} brightness", "int", "lighting",

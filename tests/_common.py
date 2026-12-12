@@ -32,3 +32,23 @@ class Checker:
     def finish(self):
         print("ALL PASS" if self.ok else "SOME FAILED", flush=True)
         sys.exit(0 if self.ok else 1)
+
+
+def private_bus_if_taken(name: str):
+    """Re-run this test on a private session bus when a real daemon already owns `name`
+    (e.g. a real openrazer-daemon), so the test's fake daemon can take the name."""
+    import shutil
+    if os.environ.get("MF_PRIVATE_BUS") or not shutil.which("dbus-run-session"):
+        return
+    try:
+        from gi.repository import Gio, GLib
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        owned = bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                              "NameHasOwner", GLib.Variant("(s)", (name,)), None,
+                              Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+    except Exception:
+        return
+    if owned:
+        os.environ["MF_PRIVATE_BUS"] = "1"
+        sys.stdout.flush()
+        os.execvp("dbus-run-session", ["dbus-run-session", "--", sys.executable, *sys.argv])

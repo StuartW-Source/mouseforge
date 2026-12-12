@@ -34,12 +34,13 @@ On top of that, hardware settings stored on the mouse itself come from whichever
 | Mouse | Hardware settings | Driver |
 |---|---|---|
 | Glorious Model D 2 PRO / O 2 PRO 4K/8K | DPI stages + colours, polling up to 8 kHz, debounce, motion sync, onboard slots, battery | built in (verified on a D 2 PRO) |
-| Razer | DPI / DPI stages, polling rate (incl. HyperPolling where reported), logo / scroll wheel / backlight lighting and brightness, sleep timer, battery | [OpenRazer](https://openrazer.github.io/) (your user must be in the `openrazer` group) |
-| Logitech, ASUS ROG, Roccat, many SteelSeries, older Glorious (Model O/D/I), openinput | DPI stages, polling rate, debounce, angle snapping, LEDs, onboard profiles | libratbag (`ratbagd`, the engine behind Piper) |
+| Razer | DPI / DPI stages, polling rate (incl. HyperPolling where reported), logo / scroll wheel / backlight / side lighting and brightness, sleep timer, battery | [OpenRazer](https://openrazer.github.io/) (your user must be in the `openrazer` group) |
+| Logitech (wired, Lightspeed/Unifying receivers and Bluetooth), ASUS ROG, Roccat, many SteelSeries, older Glorious (Model O/D/I), G.Skill, openinput | DPI stages, polling rate, debounce, angle snapping, LEDs, onboard profiles | libratbag (`ratbagd`, the engine behind Piper) |
 | SteelSeries (Rival, Sensei, Aerox, Prime…) | DPI presets, polling rate, LED colours, light effects, battery | [rivalcfg](https://github.com/flozz/rivalcfg) |
 | Anything else | – (tells you if the maker has a web/Windows configurator, or if it's set with buttons on the mouse) | – |
 
-Battery also comes from the kernel for mice it reports on (Logitech, many Bluetooth mice).
+Battery also comes from the kernel for mice it reports on (Logitech, many Bluetooth mice). Mice behind a
+wireless receiver and Bluetooth LE mice are detected as themselves, not as the receiver.
 
 The controls are generated from what each driver reports, so a mouse only shows settings it has.
 OpenRazer, libratbag and rivalcfg are optional: install the one for your mouse and MouseForge picks
@@ -47,7 +48,11 @@ it up. The app and `mouseforge doctor` tell you which one and give the install c
 
 **Testing status:** the Glorious driver, KDE Plasma and the remapper have been verified on real
 hardware. The OpenRazer, rivalcfg, libratbag LED, Hyprland, Sway, X11 and Cinnamon/GNOME code paths are
-tested against simulated devices and command output, not yet on real hardware. Reports are welcome.
+tested against simulated devices and command output, checked against those projects' own sources
+(libratbag 0.18, OpenRazer 3.12, rivalcfg), but not yet on real hardware. Reports are welcome.
+
+MouseForge is Linux-only: it talks to the kernel's input, hidraw and D-Bus interfaces, which Windows
+doesn't have. On Windows, use the mouse maker's own app.
 
 ## What works on which desktop
 

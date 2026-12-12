@@ -45,7 +45,11 @@ def _open_mouse(rc, vid: int, pid: int):
     raise BackendError("rivalcfg could not open the mouse")
 
 
-COLOR_TYPES = ("rgbcolor", "rgbuniversal", "rgbgradient")
+# rivalcfg handler types (rivalcfg/handlers/*.py). "buttons" is left out on purpose: MouseForge remaps
+# buttons in software for every mouse, and "none" settings are one-shot actions, not settings.
+MULTIDPI_TYPES = ("multidpi_range", "multidpi_range_choice", "multidpi_range_choice_xy")
+RANGE_TYPES = ("range", "range_choice")
+COLOR_TYPES = ("rgbcolor", "rgbgradient", "rgbgradientv2", "reactive_rgbcolor")
 
 
 class RivalCfg(WriteOnlyState, Backend):
@@ -89,14 +93,14 @@ class RivalCfg(WriteOnlyState, Backend):
             label = label.rstrip(":").strip()
             helptext = s.get("description", "") if isinstance(s.get("description"), str) else ""
             key = "polling_rate" if name == "polling_rate" else f"rc_{name}"
-            if vt == "multidpi_range":
+            if vt in MULTIDPI_TYPES:
                 lo, hi, step = (list(s.get("input_range", [100, 18000, 100])) + [100])[:3]
                 n = int(s.get("max_preset_count") or s.get("max_count") or 5)
                 caps.append(Capability("dpi_stages", "DPI presets", "dpi_stages", "performance",
                                        {"min": lo, "max": hi, "step": step, "max_stages": n, "colors": False},
                                        help=helptext))
                 key = "dpi_stages"
-            elif vt == "range":
+            elif vt in RANGE_TYPES:
                 lo, hi, step = (list(s.get("input_range", [0, 100, 1])) + [1])[:3]
                 group = "performance" if "sensitivity" in name else "advanced"
                 caps.append(Capability(key, label, "int", group, {"min": lo, "max": hi, "step": step}, help=helptext))

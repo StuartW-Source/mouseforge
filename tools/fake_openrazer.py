@@ -31,6 +31,11 @@ DEV_XML = """<node>
  <method name='setLogoBrightness'><arg type='d' direction='in'/></method>
  <method name='getLogoBrightness'><arg type='d' direction='out'/></method>
 </interface>
+<interface name='razer.device.lighting.left'>
+ <method name='setLeftStatic'><arg type='y' direction='in'/><arg type='y' direction='in'/><arg type='y' direction='in'/></method>
+ <method name='setLeftSpectrum'/>
+ <method name='setLeftNone'/>
+</interface>
 <interface name='razer.device.lighting.scroll'>
  <method name='setScrollStatic'><arg type='y' direction='in'/><arg type='y' direction='in'/><arg type='y' direction='in'/></method>
  <method name='setScrollNone'/>

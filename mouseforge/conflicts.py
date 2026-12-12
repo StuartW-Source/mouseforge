@@ -91,7 +91,7 @@ def remapper_outputs() -> list[tuple[str, str]]:
     out = []
     for ev in sorted(devices.SYS_INPUT.glob("event*")):
         dev = ev / "device"
-        if "/devices/virtual/" not in str(dev.resolve()):
+        if not devices._is_virtual(dev):
             continue
         try:
             name = (dev / "name").read_text().strip()

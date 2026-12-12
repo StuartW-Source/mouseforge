@@ -81,6 +81,16 @@ event(glor_hid, 30, "Glorious Model D 2 PRO", 0x258A, 0x2036, MOUSE_KEYS, MOUSE_
 event(glor_hid, 31, "Glorious Model D 2 PRO Keyboard", 0x258A, 0x2036, KBD_KEYS)
 hidraw(glor_hid, 8)
 
+# Bluetooth LE mouse: BlueZ creates it through uhid, under /devices/virtual/misc/uhid
+uhid = root / "devices/virtual/misc/uhid"
+ble = hid_dir(uhid, 0x046D, 0xB023, 9)
+event(ble, 40, "MX Master 3 Mouse", 0x046D, 0xB023, MOUSE_KEYS, MOUSE_RELS)
+(ble / "input/input40/id/bustype").write_text("0005\n")
+(ble / "input/input40/uniq").write_text("aa:bb:cc:dd:ee:ff\n")
+# A uinput remapper device: software, must be skipped
+soft = root / "devices/virtual/input"
+event(soft, 50, "xremap pointer", 0x1234, 0x5678, MOUSE_KEYS, MOUSE_RELS)
+
 devices.SYS_INPUT, devices.SYS_HIDRAW = cls_input, cls_hidraw
 mice = {m.product: m for m in devices.detect()}
 check("Lightspeed mouse detected through its receiver", 0x407F in mice, [hex(p) for p in mice])
@@ -92,6 +102,8 @@ if m:
           [h["sysname"] for h in m.hidraws] == ["hidraw5"], m.hidraws)
 check("ordinary mouse still grouped by its USB device", 0x2036 in mice and
       {e.sysname for e in mice[0x2036].events} == {"event30", "event31"})
+check("Bluetooth LE (uhid) mouse detected", 0xB023 in mice and mice[0xB023].bus == 5)
+check("uinput devices are not mice", 0x5678 not in mice)
 check("ordinary mouse keeps its hidraw", 0x2036 in mice and [h["sysname"] for h in mice[0x2036].hidraws] == ["hidraw8"])
 
 # --- ratbag probe matches the wireless product ID --------------------------------------------
@@ -158,5 +170,17 @@ if b:
     check("new DPI stages are written", [s["dpi"] for s in b.read()["dpi_stages"]] == [400, 1200, 3200])
     check("written Resolution keeps its (uu) shape",
           PROPS[(RES[0], "Resolution")].get_variant().get_type_string() == "(uu)")
+
+    # A mouse whose slots can't be switched off, with a single-colour LED
+    for rp in RES:
+        PROPS[(rp, "Capabilities")] = GLib.Variant("au", [1])
+    PROPS[(LED, "ColorDepth")] = GLib.Variant("u", 0)
+    b2 = ratbag.Ratbag(m, DEV)
+    caps = {c.key: c for c in b2.capabilities()}
+    check("fixed slots: stage count can't drop", caps["dpi_stages"].params.get("min_stages") == 3)
+    check("monochrome LED: no colour picker", "led0_color" not in caps and "led0_effect" in caps)
+    b2.apply({"dpi_stages": [{"dpi": 500}]})
+    check("too few stages are padded to fill every slot",
+          [s["dpi"] for s in b2.read()["dpi_stages"]] == [500, 500, 500], b2.read().get("dpi_stages"))
 
 check.finish()

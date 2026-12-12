@@ -199,7 +199,10 @@ def _event_nodes():
 
 
 def _is_virtual(devpath: Path) -> bool:
-    return "/devices/virtual/" in str(devpath.resolve())
+    """Software-made input devices (uinput: remappers, our own twin). Bluetooth LE mice are the exception:
+    BlueZ creates them through uhid, which also lives under /devices/virtual/ but is real hardware."""
+    p = str(devpath.resolve())
+    return "/devices/virtual/" in p and "/misc/uhid/" not in p
 
 
 def detect(include_keyboards: bool = False) -> list[Mouse]:

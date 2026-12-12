@@ -19,6 +19,8 @@ ZONES = [
     ("logo", "Logo", "Logo", "setLogoBrightness", "getLogoBrightness"),
     ("scroll", "Scroll wheel", "Scroll", "setScrollBrightness", "getScrollBrightness"),
     ("backlight", "Backlight", "Backlight", "setBacklightBrightness", "getBacklightBrightness"),
+    ("left", "Left side", "Left", "setLeftBrightness", "getLeftBrightness"),
+    ("right", "Right side", "Right", "setRightBrightness", "getRightBrightness"),
     ("all", "All lighting", "", "setBrightness", "getBrightness"),
 ]
 EFFECTS = [("static", "Static colour", "Static"), ("spectrum", "Spectrum cycle", "Spectrum"),

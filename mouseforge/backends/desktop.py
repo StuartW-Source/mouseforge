@@ -23,6 +23,15 @@ KWIN_DEV_PREFIX = "/org/kde/KWin/InputDevice/"
 IF_KWIN_DEV = "org.kde.KWin.InputDevice"
 
 
+TWIN_PREFIX = "MouseForge: "   # the remap service's virtual mouse (see remap/daemon.py)
+
+
+def _names(mouse) -> tuple[str, str]:
+    """The mouse's own name and its remap twin's. While buttons are remapped the desktop only sees the
+    twin, so pointer settings go to both."""
+    return mouse.name, TWIN_PREFIX + mouse.name
+
+
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
     """Run a helper command (patched in tests). Never raises for a missing binary."""
     try:
@@ -259,9 +268,10 @@ class HyprlandPointer(WriteOnlyState, Backend):
     description = "Hyprland (hyprctl)"
     persistent = False
 
-    def __init__(self, mouse, devname: str):
+    def __init__(self, mouse, devname: str, extra: list[str] | None = None):
         super().__init__(mouse)
         self.devname = devname
+        self.devnames = [devname] + (extra or [])
 
     @staticmethod
     def _norm(name: str) -> str:
@@ -276,14 +286,13 @@ class HyprlandPointer(WriteOnlyState, Backend):
             mice = json.loads(r.stdout).get("mice", [])
         except (ValueError, AttributeError):
             return None
-        want = cls._norm(mouse.name)
-        for m in mice:
-            if m.get("name") == want:
-                return cls(mouse, m["name"])
-        for m in mice:   # Hyprland sometimes appends suffixes
-            if m.get("name", "").startswith(want):
-                return cls(mouse, m["name"])
-        return None
+        found = []
+        for want in map(cls._norm, _names(mouse)):
+            hit = next((m["name"] for m in mice if m.get("name") == want), None) or \
+                next((m["name"] for m in mice if m.get("name", "").startswith(want)), None)  # suffixed names
+            if hit and hit not in found:
+                found.append(hit)
+        return cls(mouse, found[0], found[1:]) if found else None
 
     def capabilities(self):
         return list(POINTER_CAPS) + [Capability("scroll_factor", "Scroll speed", "float", "pointer",
@@ -298,7 +307,12 @@ class HyprlandPointer(WriteOnlyState, Backend):
         return self._load_state()
 
     def _keyword(self, opt: str, val: str):
-        for key in (f"device[{self.devname}]:{opt}", f"device:{self.devname}:{opt}"):   # new, then old syntax
+        for dev in self.devnames:
+            self._keyword_one(dev, opt, val)
+
+    @staticmethod
+    def _keyword_one(devname: str, opt: str, val: str):
+        for key in (f"device[{devname}]:{opt}", f"device:{devname}:{opt}"):   # new, then old syntax
             r = _run(["hyprctl", "keyword", key, val])
             if r.returncode == 0 and "error" not in r.stdout.lower() and "invalid" not in r.stdout.lower():
                 return
@@ -330,9 +344,10 @@ class SwayPointer(Backend):
     CMDS = {"speed": "pointer_accel", "accel_profile": "accel_profile", "natural_scroll": "natural_scroll",
             "left_handed": "left_handed", "scroll_factor": "scroll_factor", "middle_emulation": "middle_emulation"}
 
-    def __init__(self, mouse, ident: str):
+    def __init__(self, mouse, ident: str, extra: list[str] | None = None):
         super().__init__(mouse)
         self.ident = ident
+        self.idents = [ident] + (extra or [])
 
     @staticmethod
     def _inputs():
@@ -346,11 +361,14 @@ class SwayPointer(Backend):
     def probe(cls, mouse):
         if not os.environ.get("SWAYSOCK") or not shutil.which("swaymsg"):
             return None
-        for i in cls._inputs():
-            if i.get("type") == "pointer" and i.get("vendor") == mouse.vendor and i.get("product") == mouse.product \
-                    and i.get("name") == mouse.name:
-                return cls(mouse, i["identifier"])
-        return None
+        idents = []
+        for name in _names(mouse):
+            for i in cls._inputs():
+                if i.get("type") == "pointer" and i.get("vendor") == mouse.vendor \
+                        and i.get("product") == mouse.product and i.get("name") == name \
+                        and i["identifier"] not in idents:
+                    idents.append(i["identifier"])
+        return cls(mouse, idents[0], idents[1:]) if idents else None
 
     def capabilities(self):
         return list(POINTER_CAPS) + [
@@ -379,9 +397,10 @@ class SwayPointer(Backend):
         log = [f"Sway input {self.ident}"]
         for k, v in values.items():
             val = ("enabled" if v else "disabled") if isinstance(v, bool) else (f"{v:.3f}" if isinstance(v, float) else str(v))
-            r = _run(["swaymsg", "input", self.ident, self.CMDS[k], val])
-            if r.returncode:
-                raise BackendError(f"swaymsg: {r.stdout.strip() or r.stderr.strip()}")
+            for ident in self.idents:
+                r = _run(["swaymsg", "input", ident, self.CMDS[k], val])
+                if r.returncode:
+                    raise BackendError(f"swaymsg: {r.stdout.strip() or r.stderr.strip()}")
             log.append(f"  {k} = {v}")
         return log
 
@@ -408,7 +427,7 @@ class XinputPointer(Backend):
         ids = []
         for line in _run(["xinput", "list"]).stdout.splitlines():
             m = re.match(r"^\W*(.+?)\s+id=(\d+)\s+\[slave\s+pointer", line)
-            if m and m.group(1).strip() == mouse.name:
+            if m and m.group(1).strip() in _names(mouse):
                 ids.append(m.group(2))
         return cls(mouse, ids) if ids else None
 

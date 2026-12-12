@@ -112,7 +112,7 @@ class DpiStagesEditor(QWidget):
         self.rows.append((w, radio, spin, color, num, rm))
 
     def _remove(self, w):
-        if len(self.rows) <= 1:
+        if len(self.rows) <= self.p.get("min_stages", 1):
             return
         for i, r in enumerate(self.rows):
             if r[0] is w:
@@ -129,7 +129,7 @@ class DpiStagesEditor(QWidget):
     def _refresh(self):
         for i, r in enumerate(self.rows):
             r[4].setText(str(i + 1))
-            r[5].setEnabled(len(self.rows) > 1)
+            r[5].setEnabled(len(self.rows) > self.p.get("min_stages", 1))
         self.add_btn.setEnabled(len(self.rows) < self.p["max_stages"])
         if self.rows and not any(r[1].isChecked() for r in self.rows):
             self.rows[0][1].setChecked(True)

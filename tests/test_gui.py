@@ -7,13 +7,14 @@ import sys
 import tempfile
 import time
 
-from _common import ROOT, Checker, isolate
+from _common import private_bus_if_taken, ROOT, Checker, isolate
 
 cfg, _st = isolate()
 real_cfg = os.path.expanduser("~/.config/mouseforge")
 if os.path.isdir(real_cfg):   # start from a copy of the real profiles so the real mouse looks normal
     shutil.copytree(real_cfg, cfg + "/mouseforge")
 os.environ["QT_QPA_PLATFORM"] = "offscreen"
+private_bus_if_taken("org.razer")
 log = tempfile.mktemp(prefix="mf-razer-calls-")
 open(log, "w").close()
 fake = subprocess.Popen([sys.executable, str(ROOT / "tools/fake_openrazer.py"), log],

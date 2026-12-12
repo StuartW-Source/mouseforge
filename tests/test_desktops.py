@@ -49,6 +49,13 @@ check("Hyprland not persistent", b.persistent is False)
 D._run = fake([(["hyprctl", "keyword", "device["], "error: invalid"), (["hyprctl", "keyword", "device:"], "ok")])
 CALLS.clear(); b.apply({"left_handed": True})
 check("Hyprland falls back to the old device: syntax", CALLS[-1][2].startswith("device:glorious"), CALLS)
+twin = "mouseforge:-" + dev
+D._run = fake([(["hyprctl", "devices", "-j"], json.dumps({"mice": [{"name": dev}, {"name": twin}]})),
+               (["hyprctl", "keyword"], "ok")])
+b = D.HyprlandPointer.probe(m)
+CALLS.clear(); b.apply({"speed": 0.5})
+check("Hyprland also sets the remap twin", ["hyprctl", "keyword", f"device[{twin}]:sensitivity", "0.500"] in CALLS
+      and ["hyprctl", "keyword", f"device[{dev}]:sensitivity", "0.500"] in CALLS, CALLS)
 os.environ.pop("HYPRLAND_INSTANCE_SIGNATURE")
 
 # Sway
@@ -66,6 +73,14 @@ check("Sway reads libinput state", b.read() == {"speed": 0.2, "accel_profile": "
 CALLS.clear(); b.apply({"speed": 0.2, "left_handed": True}, only_changed=True)
 sets = [c for c in CALLS if c[:2] == ["swaymsg", "input"]]
 check("Sway sends only the change", sets == [["swaymsg", "input", ident, "left_handed", "enabled"]], sets)
+tident = "9610:8246:MouseForge:_Glorious_Model_D_2_PRO_-_4K/8KHz_Edition"
+D._run = fake([(["swaymsg", "-r", "-t", "get_inputs"],
+                json.dumps(inputs + [{**inputs[0], "identifier": tident, "name": "MouseForge: " + m.name}]))])
+b = D.SwayPointer.probe(m)
+CALLS.clear(); b.apply({"natural_scroll": False})
+sets = [c for c in CALLS if c[:2] == ["swaymsg", "input"]]
+check("Sway also sets the remap twin", sets == [["swaymsg", "input", ident, "natural_scroll", "disabled"],
+                                                ["swaymsg", "input", tident, "natural_scroll", "disabled"]], sets)
 os.environ.pop("SWAYSOCK")
 
 # X11
@@ -85,6 +100,10 @@ check("X11 reads", b.read() == {"speed": 0.5, "accel_profile": "adaptive", "natu
 CALLS.clear(); b.apply({"accel_profile": "flat", "speed": 0.0})
 check("X11 sets flat with three flags", ["xinput", "set-prop", "10", "libinput Accel Profile Enabled", "0", "1", "0"]
       in CALLS, CALLS)
+D._run = fake([(["xinput", "list-props"], props),
+               (["xinput", "list"], xlist + f"⎜   ↳ MouseForge: {m.name}\tid=14\t[slave  pointer  (2)]\n")])
+b = D.XinputPointer.probe(m)
+check("X11 also targets the remap twin", b and b.ids == ["10", "14"], b and b.ids)
 for k in ("XDG_SESSION_TYPE", "DISPLAY"):
     os.environ.pop(k)
 

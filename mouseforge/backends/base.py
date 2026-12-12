@@ -76,6 +76,8 @@ def validate_dpi_stages(value, p: dict) -> list[dict]:
         out.append(stage)
     if not out:
         raise ValueError("at least one DPI stage is required")
+    while len(out) < p.get("min_stages", 1):   # mice whose slots can't be switched off
+        out.append(dict(out[-1]))
     return out
 
 
