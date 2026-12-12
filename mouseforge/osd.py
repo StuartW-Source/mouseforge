@@ -11,6 +11,7 @@ import logging
 import shutil
 import subprocess
 import threading
+import time
 
 from . import settings
 
@@ -29,6 +30,8 @@ TIMEOUT_MS = 1500
 
 _lock = threading.Lock()
 _last_id = 0   # notification id to replace
+_last_shown: tuple = ((), 0.0)   # (what, when): the same popup twice within DEDUPE_S is shown once
+DEDUPE_S = 1.0
 
 
 def enabled(kind: str) -> bool:
@@ -95,9 +98,14 @@ def show(kind: str, title: str, body: str = "", force: bool = False) -> str:
     """Show a change. Returns how it was shown ("osd", "notification", "notify-send", "off")."""
     if not force and not enabled(kind):
         return "off"
+    global _last_shown
     style = settings.load().get("osd", {}).get("style", "auto")
     icon = ICONS.get(kind, "input-mouse")
     with _lock:
+        what, now = (kind, title, body), time.monotonic()
+        if _last_shown[0] == what and now - _last_shown[1] < DEDUPE_S:
+            return "duplicate"   # e.g. MouseForge changed the stage and the mouse announced it too
+        _last_shown = (what, now)
         try:
             bus = _bus()
         except Exception:

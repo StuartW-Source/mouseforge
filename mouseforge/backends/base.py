@@ -99,6 +99,13 @@ class Backend:
     def probe(cls, mouse) -> "Backend | None":
         return None
 
+    @classmethod
+    def event_source(cls, mouse):
+        """(hidraw path, handler) for hardware that announces changes made on the mouse itself (e.g. the
+        DPI button), or None. handler(report bytes) -> {"kind": "dpi", "dpi": .., "stage": .., "stages": ..}
+        or None. Must be cheap: no D-Bus, no device I/O."""
+        return None
+
     def capabilities(self) -> list[Capability]:
         return []
 

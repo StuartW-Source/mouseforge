@@ -45,6 +45,10 @@ REG_MOTION_SYNC = 0x09         # profile: [slot, 0/1]
 REG_POLLING = 0x0A             # profile: [slot, wired_code, wireless_code]
 REG_STAGE_COLORS = 0x01        # lighting:[slot, rgb*6]
 
+# Sent by the mouse when the DPI button selects a stage: input report 4 on the vendor 0xFFA0 collection
+# of interface 1: 04 01 stage x_hi x_lo y_hi y_lo. Confirmed through the 2.4 GHz receiver (Dec 2026).
+EVENT_REPORT_DPI = 0x04
+
 STATUS = {0xA1: "ok", 0xA0: "busy", 0xA2: "failed", 0xA4: "asleep"}
 
 POLLING_CODES = {125: 0x08, 250: 0x04, 500: 0x02, 1000: 0x01, 2000: 0x20, 4000: 0x40, 8000: 0x80}
@@ -131,6 +135,31 @@ class GloriousCore2(WriteOnlyState, Backend):
             if d.startswith(b"\x06\xff\xff") and b"\x95\x40" in d and b"\xb1" in d:
                 return cls(mouse, h["path"])
         return None
+
+    @classmethod
+    def event_source(cls, mouse):
+        hw = cls.probe(mouse)
+        if not hw:
+            return None
+        for h in mouse.hidraws:
+            d = h["descriptor"]
+            if b"\x06\xa0\xff" in d and b"\x85\x04" in d:   # vendor page 0xFFA0, report ID 4
+                return h["path"], hw.handle_event
+        return None
+
+    def handle_event(self, data: bytes):
+        """A stage picked with the DPI button: remember it (the mouse can't be asked) and describe it."""
+        if len(data) < 7 or data[0] != EVENT_REPORT_DPI or data[1] != 0x01:
+            return None
+        stage, dpi = data[2], (data[3] << 8) | data[4]
+        st = self._load_state()
+        stages = st.get("dpi_stages") or []
+        if 1 <= stage <= MAX_STAGES:
+            st["active_stage"] = stage
+            if stage <= len(stages) and stages[stage - 1].get("dpi") != dpi:
+                stages[stage - 1]["dpi"] = dpi   # the mouse is the authority on what it's running
+            self._save_state(st)
+        return {"kind": "dpi", "dpi": dpi, "stage": stage, "stages": len(stages)}
 
     def problems(self):
         if not can_open(self.hidraw_path):

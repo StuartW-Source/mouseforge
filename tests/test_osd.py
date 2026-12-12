@@ -76,6 +76,34 @@ try:
 finally:
     svc.terminate(); svc.wait()
 
+# Changes made on the mouse itself (Glorious DPI button) -------------------------------------------
+from mouseforge import devices  # noqa: E402
+from mouseforge.backends import glorious_core2 as G  # noqa: E402
+
+IF1 = (b"\x05\x0c\t\x01\xa1\x01\x85\x01\xc0\x06\xa0\xff\t\x01\xa1\x01\x85\x04\t\x02\x15\x00&\xff\x00"
+       b"\x95\x08u\x08\x81\x02\xc0")
+IF2 = b"\x06\xff\xff\t\x00\xa1\x01\t\x00\x15\x00%\x01u\x08\x95@\xb1\x02\xc0"
+gm = devices.Mouse(vendor=0x258A, product=0x2036, name="Glorious", bus=3, group="g",
+                   hidraws=[{"path": "/dev/hidraw91", "descriptor": IF1, "interface": 1},
+                            {"path": "/dev/hidraw92", "descriptor": IF2, "interface": 2}])
+src = G.GloriousCore2.event_source(gm)
+check("Glorious: listens on the interface that announces DPI-button changes", src and src[0] == "/dev/hidraw91", src)
+ev = src[1](bytes.fromhex("04 01 02 03 20 03 20 00 00"))   # captured from a D 2 PRO through the receiver
+check("DPI-button report decoded", ev == {"kind": "dpi", "dpi": 800, "stage": 2, "stages": 4}, ev)
+check("stage remembered (the mouse can't be asked)", G.GloriousCore2(gm, "/dev/hidraw92").read()["active_stage"] == 2)
+check("other reports on that interface ignored", src[1](bytes.fromhex("01 e9 00")) is None and
+      src[1](bytes.fromhex("03 00 00 1e 00 00 00 00 00")) is None)
+other = devices.Mouse(vendor=0x046D, product=0xC08B, name="x", bus=3, group="x")
+check("mice without such reports: no listener", all(c.event_source(other) is None
+                                                    for c in __import__("mouseforge.backends",
+                                                                        fromlist=["x"]).HARDWARE_BACKENDS))
+svc = services("plasma")
+try:
+    a = osd.show("dpi", "800 DPI", "Stage 2 of 4"); b = osd.show("dpi", "800 DPI", "Stage 2 of 4")
+    check("same popup twice in a row is shown once", a == "osd" and b == "duplicate", (a, b))
+finally:
+    svc.terminate(); svc.wait()
+
 # CLI
 r = subprocess.run([sys.executable, "-m", "mouseforge", "osd", "layer", "on"], capture_output=True, text=True,
                    cwd=os.path.dirname(HERE))

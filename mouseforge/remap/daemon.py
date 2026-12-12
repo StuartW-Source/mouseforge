@@ -631,6 +631,7 @@ class Daemon:
         self.config_due = self.devices_due = None
         self.next_focus_check = 0.0
         self.mice: list = []                        # last detect() result (refreshed on hotplug)
+        self.hw_events: dict[int, tuple] = {}       # hidraw fd -> (path, mouse, handler): changes made on the mouse
         self._busy_logged: dict[str, str] = {}      # group -> grabber already reported (avoid log spam)
         self.running = True
         self.focus_lock = threading.Lock()
@@ -778,6 +779,7 @@ class Daemon:
     def sync(self, rescan: bool = True):
         if rescan or not self.mice:
             self.mice = devices.detect()
+            self._sync_hw_events()
         desired = self._desired()
         for group in list(self.sessions):
             s = self.sessions[group]
@@ -825,6 +827,63 @@ class Daemon:
             for d in s.devs:
                 self.ep.register(d.fd, select.EPOLLIN)
                 self.fd_sessions[d.fd] = s
+
+    def _sync_hw_events(self):
+        """Listen for changes made on the mouse itself (DPI button), so they get the on-screen display too."""
+        from ..backends import HARDWARE_BACKENDS
+        want = {}
+        for m in self.mice:
+            for cls in HARDWARE_BACKENDS:
+                try:
+                    src = cls.event_source(m)
+                except Exception as e:
+                    log.debug("event source of %s for %s: %s", cls.__name__, m.name, e)
+                    src = None
+                if src:
+                    want[src[0]] = (m, src[1])
+                    break
+        for fd, (path, _m, _h) in list(self.hw_events.items()):
+            if path not in want:
+                self._close_hw_event(fd)
+            else:
+                self.hw_events[fd] = (path, *want.pop(path))   # same node: refresh the handler
+        for path, (m, handler) in want.items():
+            try:
+                fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+            except OSError as e:
+                log.info("can't listen for on-mouse changes of %s (%s): %s", m.name, path, e)
+                continue
+            self.hw_events[fd] = (path, m, handler)
+            self.ep.register(fd, select.EPOLLIN)
+            log.info("%s: listening for on-mouse DPI changes on %s", m.name, path)
+
+    def _close_hw_event(self, fd):
+        self.hw_events.pop(fd, None)
+        try:
+            self.ep.unregister(fd)
+        except OSError:
+            pass
+        os.close(fd)
+
+    def _on_hw_event(self, fd):
+        path, m, handler = self.hw_events[fd]
+        try:
+            data = os.read(fd, 64)
+        except BlockingIOError:
+            return
+        except OSError:   # unplugged; hotplug handling re-adds it
+            self._close_hw_event(fd)
+            return
+        try:
+            ev = handler(data)
+        except Exception as e:
+            log.warning("%s: bad hardware event %s: %s", m.name, data.hex(" "), e)
+            return
+        if ev and ev.get("kind") == "dpi":
+            n, stage = ev.get("stages") or 0, ev["stage"]
+            detail = f"Stage {stage} of {n}" if 1 <= stage <= n else f"Stage {stage}"
+            log.info("%s: DPI button -> %s DPI (%s)", m.name, ev["dpi"], detail.lower())
+            self._worker(lambda: osd.show("dpi", f"{ev['dpi']} DPI", detail))
 
     def _drop(self, group):
         s = self.sessions.pop(group, None)
@@ -960,6 +1019,8 @@ class Daemon:
                     except BlockingIOError:
                         pass
                     resched = True
+                elif fd in self.hw_events:    # the mouse announced a change made on it (DPI button)
+                    self._on_hw_event(fd)
                 elif fd == watch_fd:
                     changed = self.watcher.read()
                     now = time.monotonic()
@@ -975,6 +1036,8 @@ class Daemon:
                 self._schedule()
         for g in list(self.sessions):
             self._drop(g)
+        for fd in list(self.hw_events):
+            self._close_hw_event(fd)
         if self.focus_src:
             self.focus_src.stop()
         log.info("stopped")
