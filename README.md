@@ -186,7 +186,9 @@ theme and accent colour.
   - **Performance**: DPI stages (add or remove stages, pick the active one, set colours) and polling rate
   - **Lighting**: effects, colours and brightness
   - **Pointer**: sensitivity, acceleration profile, scrolling
-  - **Buttons**: **Change** any input; **Normal** / **While shift is held** for the shift layer
+  - **Buttons**: **Change** any input; **Normal** / **While shift is held** for the shift layer; **In an app**
+    to make a few buttons do something else in one app (e.g. back = close tab in Firefox) without
+    switching profile
   - **Automation**: per-app profile rules
   - **Advanced**: debounce, motion sync, onboard slot
   - **Device**: hardware details (**Query device** reads firmware and battery), battery alerts, on-screen
@@ -222,6 +224,8 @@ mouseforge map wheel_up keys:next --shift        # ...so wheel up skips tracks w
 mouseforge map left 'macro-repeat:click left, wait 40' --shift   # rapid-fire while shift is held
 mouseforge map middle "macro:ctrl+c, wait 80, ctrl+v"
 mouseforge map back default                      # undo a remap
+mouseforge map back keys:ctrl+w --app firefox     # only in Firefox (default = not remapped there, inherit = undo)
+mouseforge map forward keys:space --title '*YouTube*'
 mouseforge map BTN_0x118 keys:f13                # button 9 (find names with: mouseforge debug buttons)
 mouseforge map KEY_1 keys:ctrl+1                 # an MMO side button that sends "1"
 mouseforge set multiplier=1.5 scroll_multiplier=2   # applied by MouseForge, works on any desktop
@@ -307,6 +311,7 @@ mouseforge/
   hzmeter.py            live polling-rate measurement
   buttonprobe.py        "detect a button": what a physical button sends
   motion.py             sensitivity / scroll multipliers applied by the remap service
+  appbuttons.py         per-app button overrides inside a profile
   osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check
   vendors.py            which driver each brand needs

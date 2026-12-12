@@ -6,7 +6,7 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 ## Next up
 
 - [x] **On-screen display** for DPI stage, profile, sniper and shift-layer changes made from a mouse button
-- [ ] **Per-app button overrides**: remap a few buttons per app without switching the whole profile
+- [x] **Per-app button overrides**: remap a few buttons per app without switching the whole profile
 - [ ] **Gestures**: hold a button and swipe up/down/left/right to trigger actions
 - [ ] **Tap vs hold** on the same button (e.g. tap = back, hold = shift layer)
 - [ ] **Fresh screenshots and a short demo GIF** for the README and AUR page
@@ -50,6 +50,7 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Shipped
 
+- [x] Unreleased: on-screen display (incl. the mouse's own DPI button), per-app button overrides
 - [x] 1.1.0: any button on any mouse (buttons 9+, MMO keyboard-interface buttons, Detect a button),
       sensitivity/scroll multipliers on any desktop, scroll by holding a button, Solaar backend, Corsair
       and unknown-maker advice, current SteelSeries DPI, Bluetooth LE mice, remap twin on Hyprland/Sway/X11

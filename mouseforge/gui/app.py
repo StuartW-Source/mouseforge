@@ -73,6 +73,8 @@ class MainWindow(QMainWindow):
         self.buttons_map: dict[str, dict] = {}
         self.shift_map: dict[str, dict] = {}      # mappings used while a "shift layer" button is held
         self.editing_shift = False
+        self.app_rules: list[dict] = []           # per-app button overrides of this profile
+        self.editing_app: int | None = None       # index into app_rules while the "In an app" view is shown
         self.dirty = False
         self._loading = False
         self.tray = None
@@ -548,6 +550,19 @@ class MainWindow(QMainWindow):
             b.setCheckable(True)
             b.clicked.connect(lambda _=False, sh=shift: self._set_layer_view(sh))
             layer_row.addWidget(b)
+        self.layer_app = QPushButton("In an app")
+        self.layer_app.setCheckable(True)
+        self.layer_app.setToolTip("Make a few buttons do something else in one app, without switching profile")
+        self.layer_app.clicked.connect(lambda: self._set_app_view(self.editing_app or 0))
+        layer_row.addWidget(self.layer_app)
+        self.app_combo = QComboBox()
+        self.app_combo.setMinimumWidth(180)
+        self.app_combo.activated.connect(self._app_combo_picked)
+        self.app_remove = QPushButton(QIcon.fromTheme("list-remove"), "Remove app")
+        self.app_remove.setToolTip("Remove this app's overrides")
+        self.app_remove.clicked.connect(self._remove_app)
+        layer_row.addWidget(self.app_combo)
+        layer_row.addWidget(self.app_remove)
         layer_row.addStretch()
         lay.addLayout(layer_row)
         self.layer_hint = QLabel()
@@ -969,23 +984,96 @@ class MainWindow(QMainWindow):
 
     def _set_layer_view(self, shift: bool):
         self.editing_shift = shift and self._has_layer_button()
+        self.editing_app = None
+        self._fill_buttons()
+
+    def _set_app_view(self, index: int):
+        self.editing_shift = False
+        if not self.app_rules:
+            if not self._add_app():
+                self._fill_buttons()
+                return
+            index = len(self.app_rules) - 1
+        self.editing_app = max(0, min(index, len(self.app_rules) - 1))
+        self._fill_buttons()
+
+    @staticmethod
+    def _app_label(rule) -> str:
+        return f"Title: {rule['pattern']}" if rule.get("field") == "title" else rule["pattern"]
+
+    def _app_combo_picked(self, i):
+        if i >= len(self.app_rules):   # "Add an app…"
+            if self._add_app():
+                i = len(self.app_rules) - 1
+            else:
+                i = self.editing_app or 0
+        self._set_app_view(i)
+
+    def _add_app(self) -> bool:
+        from .. import autoswitch
+        seen, items = set(), []
+        for w in autoswitch.recent_windows():
+            c = (w.get("class") or w.get("name") or "").strip()
+            if c and c.lower() not in seen and not any(r["pattern"].lower() == c.lower() for r in self.app_rules):
+                seen.add(c.lower())
+                items.append(c)
+        pat, ok = QInputDialog.getItem(self, "Buttons in an app", "App (window class; wildcards like *steam* work).\n"
+                                       "Recently used apps are listed:", items, 0, True)
+        pat = (pat or "").strip()
+        if not ok or not pat:
+            return False
+        for i, r in enumerate(self.app_rules):
+            if r["pattern"].lower() == pat.lower() and r.get("field", "class") == "class":
+                self.editing_app = i
+                return True
+        self.app_rules.append({"pattern": pat, "field": "class", "buttons": {}})
+        self._mark_dirty()
+        return True
+
+    def _remove_app(self):
+        if self.editing_app is None or self.editing_app >= len(self.app_rules):
+            return
+        del self.app_rules[self.editing_app]
+        self._mark_dirty()
+        if self.app_rules:
+            self.editing_app = 0
+        else:
+            self.editing_app = None
         self._fill_buttons()
 
     def _fill_buttons(self):
         has_layer = self._has_layer_button()
         if not has_layer:
             self.editing_shift = False
-        self.layer_normal.setChecked(not self.editing_shift)
+        if self.editing_app is not None and self.editing_app >= len(self.app_rules):
+            self.editing_app = None
+        rule = self.app_rules[self.editing_app] if self.editing_app is not None else None
+        self.layer_normal.setChecked(not self.editing_shift and rule is None)
         self.layer_shift.setChecked(self.editing_shift)
         self.layer_shift.setEnabled(has_layer)
-        self.layer_hint.setText("Showing what each input does while the shift button is held; "
-                                "\"Default\" means its normal mapping." if self.editing_shift else
-                                ("" if has_layer else "Tip: set a button to \"Shift layer (hold)\" to get a "
-                                 "second set of mappings."))
+        self.layer_app.setChecked(rule is not None)
+        self.app_combo.setVisible(rule is not None)
+        self.app_remove.setVisible(rule is not None)
+        if rule is not None:
+            self.app_combo.blockSignals(True)
+            self.app_combo.clear()
+            for r in self.app_rules:
+                self.app_combo.addItem(self._app_label(r))
+            self.app_combo.addItem(QIcon.fromTheme("list-add"), "Add an app…")
+            self.app_combo.setCurrentIndex(self.editing_app)
+            self.app_combo.blockSignals(False)
+            self.layer_hint.setText(f"What each input does in <b>{html.escape(rule['pattern'])}</b>. Grey entries "
+                                    "follow the profile; change one to override it in this app only.")
+        else:
+            self.layer_hint.setText("Showing what each input does while the shift button is held; "
+                                    "\"Default\" means its normal mapping." if self.editing_shift else
+                                    ("" if has_layer else "Tip: set a button to \"Shift layer (hold)\" to get a "
+                                     "second set of mappings."))
         current = self.shift_map if self.editing_shift else self.buttons_map
         inputs = list(self.ctx.mouse.buttons)
         known = {code for code, _ in inputs}
-        for code in list(self.buttons_map) + list(self.shift_map) + self.learned_buttons:
+        app_codes = [k for r in self.app_rules for k in r["buttons"]]
+        for code in list(self.buttons_map) + list(self.shift_map) + app_codes + self.learned_buttons:
             if code not in known:   # detected buttons (keyboard-interface keys, unnamed buttons)
                 inputs.append((code, devices.code_label(code)))
                 known.add(code)
@@ -999,6 +1087,18 @@ class MainWindow(QMainWindow):
             if self.editing_shift and is_shift_button:
                 ai = QTableWidgetItem("(this is the shift button)")
                 ai.setForeground(self.palette().placeholderText())
+            elif rule is not None:
+                own = rule["buttons"].get(code)
+                if own is None:
+                    base = self.buttons_map.get(code)
+                    ai = QTableWidgetItem(f"Same as profile ({actions.describe(base) if base else 'normal'})")
+                    ai.setForeground(self.palette().placeholderText())
+                else:
+                    ai = QTableWidgetItem("Normal (not remapped here)" if own.get("type") == "default"
+                                          else actions.describe(own))
+                    f = ai.font()
+                    f.setBold(True)
+                    ai.setFont(f)
             else:
                 action = current.get(code)
                 ai = QTableWidgetItem(actions.describe(action))
@@ -1009,7 +1109,7 @@ class MainWindow(QMainWindow):
             self.btn_table.setItem(r, 1, ai)
             b = QPushButton("Change")
             b.setObjectName("small")
-            b.setEnabled(not (self.editing_shift and is_shift_button))
+            b.setEnabled(not ((self.editing_shift or rule is not None) and is_shift_button))
             b.clicked.connect(lambda _=False, row=r: self._edit_button(row))
             self.btn_table.setCellWidget(r, 2, b)
 
@@ -1040,6 +1140,20 @@ class MainWindow(QMainWindow):
                                     "Continue?") != QMessageBox.StandardButton.Yes:
                 return
         stages = len(self.dpi_editor.get()) if self.dpi_editor else 0
+        if self.editing_app is not None:
+            rule = self.app_rules[self.editing_app]
+            base = self.buttons_map.get(code)
+            dlg = ActionDialog(self, f"{label} in {rule['pattern']}", rule["buttons"].get(code, base),
+                               profiles.list_profiles(self.ctx.mouse.id), stages, in_layer=True)
+            if dlg.exec() and dlg.result_action is not None:
+                a = dlg.result_action
+                if a == base or (a["type"] == "default" and not base):
+                    rule["buttons"].pop(code, None)          # same as the profile: just follow it
+                else:
+                    rule["buttons"][code] = a                # incl. "default" = not remapped in this app
+                self._fill_buttons()
+                self._mark_dirty()
+            return
         target = self.shift_map if self.editing_shift else self.buttons_map
         title = f"{label} (while shift is held)" if self.editing_shift else label
         dlg = ActionDialog(self, title, target.get(code), profiles.list_profiles(self.ctx.mouse.id), stages,
@@ -1092,8 +1206,9 @@ class MainWindow(QMainWindow):
         ptr = {k: w.get() for k, w in self.ptr_widgets.items()}
         shift = dict(self.shift_map) if self._has_layer_button() else {}
         mot = motion.clean({k: w.get() for k, w in self.motion_widgets.items()})
+        from .. import appbuttons
         return {"hardware": hw, "pointer": ptr, "buttons": dict(self.buttons_map), "buttons_shift": shift,
-                "motion": mot}
+                "motion": mot, "app_buttons": appbuttons.clean(self.app_rules)}
 
     def show_values(self, values: dict):
         self._loading = True
@@ -1113,6 +1228,8 @@ class MainWindow(QMainWindow):
                 w.set(mot[k])
             self.buttons_map = dict(values.get("buttons", {}))
             self.shift_map = dict(values.get("buttons_shift", {}))
+            import copy
+            self.app_rules = copy.deepcopy(values.get("app_buttons") or [])
             self._fill_buttons()
         finally:
             self._loading = False
@@ -1128,6 +1245,7 @@ class MainWindow(QMainWindow):
         cur["buttons"] = (data or {}).get("buttons", {})
         cur["buttons_shift"] = (data or {}).get("buttons_shift", {})
         cur["motion"] = (data or {}).get("motion", {})
+        cur["app_buttons"] = (data or {}).get("app_buttons", [])
         self.show_values(cur)
         self._set_clean()
 
@@ -1162,13 +1280,14 @@ class MainWindow(QMainWindow):
         active = profiles.get_active(dev)
         old_data = (profiles.load(dev, active) or {}) if active else {}
         # ...and so does motion scaling, which the same service applies
-        old = (old_data.get("buttons", {}), old_data.get("buttons_shift", {}), motion.clean(old_data.get("motion")))
-        if (vals["buttons"], vals["buttons_shift"], vals["motion"]) != old:
+        old = (old_data.get("buttons", {}), old_data.get("buttons_shift", {}), motion.clean(old_data.get("motion")),
+               old_data.get("app_buttons", []))
+        if (vals["buttons"], vals["buttons_shift"], vals["motion"], vals["app_buttons"]) != old:
             if not active:
                 active = "Default"
                 profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=vals["hardware"],
                               pointer=vals["pointer"], buttons=vals["buttons"], buttons_shift=vals["buttons_shift"],
-                              motion=vals["motion"])
+                              motion=vals["motion"], app_buttons=vals["app_buttons"])
                 profiles.set_active(dev, active)
                 self.say(f"Created profile '{active}' to hold the button mappings and multipliers")
                 self._refresh_profiles()
@@ -1176,7 +1295,8 @@ class MainWindow(QMainWindow):
                 data = profiles.load(dev, active)
                 profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=data.get("hardware"),
                               pointer=data.get("pointer"), buttons=vals["buttons"],
-                              buttons_shift=vals["buttons_shift"], motion=vals["motion"])
+                              buttons_shift=vals["buttons_shift"], motion=vals["motion"],
+                              app_buttons=vals["app_buttons"])
                 self.say(f"Button mappings and multipliers saved to profile '{active}'")
         self._set_clean("<span style='color:#27ae60'>✓ Applied</span>")
 
@@ -1189,6 +1309,7 @@ class MainWindow(QMainWindow):
         cur["buttons"] = data.get("buttons", {})
         cur["buttons_shift"] = data.get("buttons_shift", {})
         cur["motion"] = data.get("motion", {})
+        cur["app_buttons"] = data.get("app_buttons", [])
         self.show_values(cur)
         self._set_clean(f"Profile '{name}'")
 
@@ -1278,7 +1399,8 @@ class MainWindow(QMainWindow):
         hw = self.ctx.hardware.clean(vals["hardware"]) if self.ctx.hardware else {}
         ptr = self.ctx.pointer.clean(vals["pointer"]) if self.ctx.pointer else {}
         p = profiles.save(self.ctx.mouse.id, name, device_name=self.ctx.mouse.name, hardware=hw, pointer=ptr,
-                          buttons=vals["buttons"], buttons_shift=vals["buttons_shift"], motion=vals["motion"])
+                          buttons=vals["buttons"], buttons_shift=vals["buttons_shift"], motion=vals["motion"],
+                          app_buttons=vals["app_buttons"])
         self.say(f"Saved profile '{name}' -> {p}")
         profiles.set_active(self.ctx.mouse.id, name)   # buttons are already in this profile
         if self.dirty and not self._apply_device(vals):

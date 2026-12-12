@@ -200,11 +200,19 @@ def cmd_map(args):
     if src not in valid and not sends:   # keys from the mouse's own keyboard interface count too
         sys.exit(f"{m.name} has no input {src}. Available: {', '.join(sorted(valid))} "
                  f"(find others with: mouseforge debug buttons)")
-    try:
-        action = actions.parse_cli_action(args.action)
-    except ValueError as e:
-        sys.exit(f"error: {e}")
+    app = (args.app or args.title or "").strip()
+    if app and args.shift:
+        sys.exit("--app/--title overrides apply to the normal layer only")
+    if app and args.action.strip().lower() == "inherit":
+        action = {"type": "inherit"}
+    else:
+        try:
+            action = actions.parse_cli_action(args.action)
+        except ValueError as e:
+            sys.exit(f"error: {e}")
     name = _profile_for_edit(m)
+    if app:
+        return _map_for_app(m, name, src, action, app, "title" if args.title else "class")
     data = profiles.load(m.id, name)
     buttons, shift = data.get("buttons", {}), data.get("buttons_shift", {})
     target = shift if args.shift else buttons
@@ -221,6 +229,30 @@ def cmd_map(args):
                   buttons=buttons, buttons_shift=shift)
     print(f"{src}{' (shift layer)' if args.shift else ''} -> {actions.describe(action)}  (profile '{name}')")
     print("The remap daemon applies this; make sure it's running: systemctl --user status mouseforge-remap")
+    return 0
+
+
+def _map_for_app(m, name, src, action, pattern, field):
+    from . import appbuttons
+    if action["type"] == "layer":
+        sys.exit("the shift button can't be set per app")
+    data = profiles.load(m.id, name)
+    rules = list(data.get("app_buttons") or [])
+    rule = next((r for r in rules if r["pattern"].lower() == pattern.lower() and r.get("field", "class") == field),
+                None)
+    if rule is None:
+        rule = {"pattern": pattern, "field": field, "buttons": {}}
+        rules.append(rule)
+    if action["type"] == "inherit":
+        rule["buttons"].pop(src, None)
+        what = "follows the profile"
+    else:
+        rule["buttons"][src] = action
+        what = "normal (not remapped)" if action["type"] == appbuttons.PASS else actions.describe(action)
+    profiles.save(m.id, name, device_name=m.name, hardware=data.get("hardware"), pointer=data.get("pointer"),
+                  buttons=data.get("buttons", {}), app_buttons=rules)
+    where = f"windows titled '{pattern}'" if field == "title" else f"'{pattern}'"
+    print(f"{src} in {where} -> {what}  (profile '{name}')")
     return 0
 
 
@@ -566,6 +598,9 @@ def build_parser():
     s.add_argument("button", help="BTN_SIDE, BTN_EXTRA, BTN_MIDDLE, WHEEL_LEFT... (or back/forward/middle)")
     s.add_argument("action")
     s.add_argument("--shift", action="store_true", help="map it in the shift layer (used while a 'layer' button is held)")
+    s.add_argument("--app", metavar="PATTERN", help="only in this app (window class, wildcards allowed, e.g. firefox); "
+                                                    "ACTION 'default' = not remapped there, 'inherit' = drop the override")
+    s.add_argument("--title", metavar="PATTERN", help="only in windows whose title matches (e.g. '*YouTube*')")
     s.set_defaults(fn=cmd_map)
 
     s = sub.add_parser("profile", help="manage profiles")

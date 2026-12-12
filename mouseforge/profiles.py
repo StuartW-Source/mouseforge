@@ -51,15 +51,18 @@ def _clean_buttons(buttons: dict | None) -> dict:
 
 def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | None = None,
          pointer: dict | None = None, buttons: dict | None = None, buttons_shift: dict | None = None,
-         motion: dict | None = None) -> Path:
-    """buttons_shift=None / motion=None keep whatever the profile already has."""
+         motion: dict | None = None, app_buttons: list | None = None) -> Path:
+    """buttons_shift / motion / app_buttons = None keep whatever the profile already has."""
+    from . import appbuttons
     from . import motion as _motion
-    if buttons_shift is None or motion is None:
+    if buttons_shift is None or motion is None or app_buttons is None:
         old = load(device_id, name) or {}
         if buttons_shift is None:
             buttons_shift = old.get("buttons_shift", {})
         if motion is None:
             motion = old.get("motion", {})
+        if app_buttons is None:
+            app_buttons = old.get("app_buttons", [])
     data = {
         "name": name,
         "device": device_id,
@@ -69,6 +72,7 @@ def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | N
         "buttons": _clean_buttons(buttons),
         "buttons_shift": {k: v for k, v in _clean_buttons(buttons_shift).items() if v.get("type") != "layer"},
         "motion": _motion.clean(motion),
+        "app_buttons": appbuttons.clean(app_buttons),
     }
     p = profile_path(device_id, name)
     paths.write_json(p, data)
@@ -158,7 +162,8 @@ def import_profile(device_id: str, path, name: str | None = None, device_name: s
     save(device_id, final, device_name=device_name or data.get("device_name", ""),
          hardware=data.get("hardware") or {}, pointer=data.get("pointer") or {},
          buttons=data.get("buttons") or {}, buttons_shift=data.get("buttons_shift") or {},
-         motion=data.get("motion") if isinstance(data.get("motion"), dict) else {})
+         motion=data.get("motion") if isinstance(data.get("motion"), dict) else {},
+         app_buttons=data.get("app_buttons") if isinstance(data.get("app_buttons"), list) else [])
     return final, notes
 
 
@@ -169,7 +174,7 @@ def duplicate(device_id: str, name: str, new_name: str | None = None) -> str:
     final = unique_name(device_id, new_name or f"{data['name']} copy")
     save(device_id, final, device_name=data.get("device_name", ""), hardware=data.get("hardware"),
          pointer=data.get("pointer"), buttons=data.get("buttons"), buttons_shift=data.get("buttons_shift") or {},
-         motion=data.get("motion") or {})
+         motion=data.get("motion") or {}, app_buttons=data.get("app_buttons") or [])
     return final
 
 

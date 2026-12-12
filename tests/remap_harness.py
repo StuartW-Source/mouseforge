@@ -21,11 +21,12 @@ DEVICE_ID = "1234:5678"
 
 class Harness:
     def __init__(self, buttons, shift=None, source_name="mfbench-src", motion=None, extra_buttons=(),
-                 keyboard=False):
+                 keyboard=False, extra=None):
         self.work = tempfile.mkdtemp(prefix="mf-remap-")
         self.cfg = os.path.join(self.work, "cfg/mouseforge")
         os.makedirs(self.cfg + "/profiles/1234-5678", exist_ok=True)
         self.motion = motion or {}
+        self.extra = extra or {}
         self.write_profile(buttons, shift)
         json.dump({DEVICE_ID: "B"}, open(self.cfg + "/active.json", "w"))
         self.src = UInput({e.EV_KEY: [e.BTN_LEFT, e.BTN_RIGHT, e.BTN_MIDDLE, e.BTN_SIDE, e.BTN_EXTRA, *extra_buttons],
@@ -55,7 +56,7 @@ class Harness:
 
     def write_profile(self, buttons, shift=None):
         json.dump({"name": "B", "device": DEVICE_ID, "hardware": {}, "pointer": {}, "buttons": buttons,
-                   "buttons_shift": shift or {}, "motion": self.motion}, open(self.cfg + "/profiles/1234-5678/B.json", "w"))
+                   "buttons_shift": shift or {}, "motion": self.motion, **self.extra}, open(self.cfg + "/profiles/1234-5678/B.json", "w"))
 
     def send(self, *events):
         for t, c, v in events:

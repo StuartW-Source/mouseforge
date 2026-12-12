@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from .. import autoswitch, devices, focus, osd, paths, profiles, watch
+from .. import appbuttons, autoswitch, devices, focus, osd, paths, profiles, watch
 
 log = logging.getLogger("mouseforge.remap")
 
@@ -51,7 +51,7 @@ def grab_nodes(mouse, profile: dict) -> list:
     """Event nodes to grab: the pointer/button nodes, plus any other node of the same mouse that sends a
     remapped code (MMO side buttons often arrive as number keys on the mouse's keyboard interface)."""
     from .. import devices as _d
-    names = set(profile.get("buttons") or {}) | set(profile.get("buttons_shift") or {})
+    names = set(profile.get("buttons") or {}) | set(profile.get("buttons_shift") or {}) | appbuttons.names(profile)
     codes = {c for c in map(_d.code_of, names) if c is not None}
     return [e for e in mouse.events if e.is_pointer or e.mouse_buttons or (codes & e.keys)]
 
@@ -64,7 +64,7 @@ def motion_of(profile: dict | None) -> dict:
 def wants_session(profile: dict | None) -> bool:
     """Does this profile need the mouse grabbed (remaps, or motion scaling)?"""
     from .. import motion
-    return bool(profile and (profile.get("buttons") or profile.get("buttons_shift")
+    return bool(profile and (profile.get("buttons") or profile.get("buttons_shift") or profile.get("app_buttons")
                              or motion.clean(profile.get("motion"))))
 
 
@@ -648,6 +648,7 @@ class Daemon:
         # Last evaluated (window class, matched profile) per mouse: a title change in the same
         # window that doesn't change the outcome must not undo a manual profile switch.
         self.last_eval: dict[str, tuple] = {}
+        self.applied_focus = None                   # focus the per-app button overrides were last worked out for
 
     # -- per-app switching ---------------------------------------------------
     def on_focus(self, cls: str, name: str, title: str):
@@ -714,7 +715,7 @@ class Daemon:
 
     def _sync_focus_source(self):
         """Start/stop the desktop's focused-window watcher to match whether any rules are on."""
-        if autoswitch.any_enabled():
+        if autoswitch.any_enabled() or self.wants_focus():
             if self.focus_src and self.focus_src.alive():
                 return
             src = focus.make_source(self.on_focus)
@@ -792,8 +793,9 @@ class Daemon:
                 self._drop(group)          # device re-enumerated: re-grab below
                 continue
             shift = {k: v for k, v in (prof.get("buttons_shift") or {}).items() if v.get("type") != "layer"}
-            if prof.get("buttons", {}) != s.map or shift != s.shift_map:
-                s.set_map(prof.get("buttons", {}), prof.get("buttons_shift", {}))
+            eff = appbuttons.effective(prof, self._focus())
+            if eff != s.map or shift != s.shift_map:
+                s.set_map(eff, prof.get("buttons_shift", {}))
                 log.info("%s: button map updated (%s%s)", m.name, ", ".join(s.map),
                          f"; shift layer: {', '.join(s.shift_map)}" if s.shift_map else "")
             if motion_of(prof) != motion_of(s.profile):
@@ -827,6 +829,30 @@ class Daemon:
             for d in s.devs:
                 self.ep.register(d.fd, select.EPOLLIN)
                 self.fd_sessions[d.fd] = s
+            if prof.get("app_buttons"):
+                s.set_map(appbuttons.effective(prof, self._focus()), prof.get("buttons_shift", {}))
+
+    def _focus(self):
+        with self.focus_lock:
+            return self.focus
+
+    def _apply_app_buttons(self):
+        """Lay the focused app's button overrides over each mouse's map (instant, no re-grab)."""
+        f = self._focus()
+        if f == self.applied_focus:
+            return
+        self.applied_focus = f
+        for s in self.sessions.values():
+            if not s.profile.get("app_buttons"):
+                continue
+            eff = appbuttons.effective(s.profile, f)
+            if eff != s.map:
+                s.set_map(eff, s.profile.get("buttons_shift", {}))
+                r = appbuttons.matching(s.profile.get("app_buttons"), f)
+                log.info("%s: %s", s.mouse.name, f"buttons for {r['pattern']}" if r else "profile's own buttons")
+
+    def wants_focus(self) -> bool:
+        return any(s.profile.get("app_buttons") for s in self.sessions.values())
 
     def _sync_hw_events(self):
         """Listen for changes made on the mouse itself (DPI button), so they get the on-screen display too."""
@@ -1018,6 +1044,7 @@ class Daemon:
                         os.read(wake_r, 4096)
                     except BlockingIOError:
                         pass
+                    self._apply_app_buttons()   # a focus change takes effect at once
                     resched = True
                 elif fd in self.hw_events:    # the mouse announced a change made on it (DPI button)
                     self._on_hw_event(fd)

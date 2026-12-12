@@ -86,6 +86,15 @@ try:
     w.learned_buttons.append("KEY_1"); w._fill_buttons()
     rows = [w.btn_table.item(r, 0).text() for r in range(w.btn_table.rowCount())]
     check("detected keyboard-key button gets a row", "Key button (1)" in rows, rows)
+    w.app_rules = [{"pattern": "firefox", "field": "class", "buttons": {"BTN_SIDE": {"type": "default"}}}]
+    w._set_app_view(0)
+    rows = {w.btn_table.item(r, 0).data(A.Qt.ItemDataRole.UserRole): w.btn_table.item(r, 1).text()
+            for r in range(w.btn_table.rowCount())}
+    check("'In an app' view shows overrides and profile fallbacks",
+          w.layer_app.isChecked() and rows.get("BTN_SIDE") == "Normal (not remapped here)" and
+          rows.get("KEY_1", "").startswith("Same as profile"), rows)
+    check("overrides are collected for saving", w.collect()["app_buttons"] == w.app_rules)
+    w._set_layer_view(False)
     from mouseforge.gui.detect import DetectButtonDialog
     dlg = DetectButtonDialog(w, w.ctx.mouse); dlg.show(); pump(0.1)
     check("detect dialog explains when it can't listen", "Can't" in dlg.msg.text(), dlg.msg.text())
