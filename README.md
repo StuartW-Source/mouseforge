@@ -194,7 +194,8 @@ theme and accent colour.
     switching profile
   - **Automation**: per-app profile rules
   - **Advanced**: debounce, motion sync, onboard slot
-  - **Device**: hardware details (**Query device** reads firmware and battery), battery alerts, on-screen
+  - **Device**: hardware details (**Query device** reads firmware and battery), a 7-day battery graph with
+    the estimated time left, battery alerts, on-screen
     display (a popup when a mouse button changes DPI, profile, sniper or shift layer), debug readout
 - **Profile:** the dropdown at the top right applies a profile when you pick it, **Save** stores your current
   settings in it, and **⋯** holds Save as new, Duplicate, Rename, Export, Import and Delete.
@@ -253,6 +254,7 @@ mouseforge restore                               # re-send each mouse's active p
 mouseforge doctor                                # check permissions, services and drivers, with fixes
 mouseforge debug hz                              # live polling rate vs the setting (Ctrl+C to stop)
 mouseforge debug hz --seconds 10 --log hz.txt    # timed run, readings appended to a file
+mouseforge battery --history                     # level, time left, and the last week day by day
 mouseforge debug buttons                         # press buttons to see what each one sends
 mouseforge osd test                              # show the on-screen display (osd off, osd sniper on…)
 ```
@@ -318,6 +320,7 @@ mouseforge/
   buttonprobe.py        "detect a button": what a physical button sends
   motion.py             sensitivity / scroll multipliers applied by the remap service
   appbuttons.py         per-app button overrides inside a profile
+  battery_history.py    battery samples (recorded every 5 min by the service) and the time-left estimate
   osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check
   vendors.py            which driver each brand needs

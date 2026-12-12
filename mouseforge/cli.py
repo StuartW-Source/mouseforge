@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 
 from . import APP_NAME, __version__, devices, profiles, settings
 from .backends import BackendError, context_for
@@ -338,6 +339,7 @@ def cmd_profile(args):
 
 
 def cmd_battery(args):
+    from . import battery_history as bh
     mice = devices.detect() if not args.device else [_pick(args)]
     found = False
     for m in mice:
@@ -345,13 +347,33 @@ def cmd_battery(args):
         if b is None:
             continue
         found = True
+        bh.record(m.id, b)
+        hist = bh.load(m.id, args.days)
+        est = bh.describe_estimate(bh.estimate(hist))
         if b.get("percent") is None:
             print(f"{m.name}: {b.get('status')}")
         else:
-            print(f"{m.name}: {b['percent']}%" + (" (charging)" if b.get("charging") else ""))
+            print(f"{m.name}: {b['percent']}%" + (" (charging)" if b.get("charging") else "") +
+                  (f", {est}" if est else ""))
+        if args.history:
+            if len(hist) < 2:
+                print("  no history yet: MouseForge's service records the level every 5 minutes")
+            for day, lo, hi, last in (_battery_days(hist) if len(hist) >= 2 else []):
+                bar = "█" * round(last / 5)
+                print(f"  {day}  {bar:<20} {last:3d}%  (range {lo}-{hi}%)")
     if not found:
         print("No mouse with a readable battery.")
     return 0
+
+
+def _battery_days(hist):
+    """Per calendar day: (label, lowest, highest, last reading)."""
+    days = {}
+    for s in hist:
+        key = time.strftime("%a %d %b", time.localtime(s["t"]))
+        lo, hi, _ = days.get(key, (101, -1, 0))
+        days[key] = (min(lo, s["p"]), max(hi, s["p"]), s["p"])
+    return [(k, lo, hi, last) for k, (lo, hi, last) in days.items()]
 
 
 def cmd_rules(args):
@@ -615,7 +637,9 @@ def build_parser():
     s.add_argument("--notify", action="store_true", help="show a desktop notification (good for hotkeys)")
     s.set_defaults(fn=cmd_profile)
 
-    s = sub.add_parser("battery", help="show the battery level of wireless mice")
+    s = sub.add_parser("battery", help="show the battery level of wireless mice, and the time left")
+    s.add_argument("--history", action="store_true", help="also show the level day by day")
+    s.add_argument("--days", type=float, default=7, help="how much history to use (default 7)")
     s.set_defaults(fn=cmd_battery)
 
     s = sub.add_parser("rules", help="per-app automatic profile switching (KDE Plasma)",

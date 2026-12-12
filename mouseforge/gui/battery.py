@@ -7,8 +7,9 @@ import time
 
 from PyQt6.QtCore import QObject, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PyQt6.QtWidgets import QWidget
 
-from .. import settings
+from .. import battery_history, settings
 from ..backends import context_for
 
 GREEN, AMBER, RED = QColor("#27ae60"), QColor("#f67400"), QColor("#da4453")
@@ -143,6 +144,10 @@ class BatteryMonitor(QObject):
                 b = dict(prev, status=b.get("status", "asleep"), stale=True)
             self.levels[m.group] = b
             self.checked_at[m.group] = now
+            try:
+                battery_history.record(m.id, b, now)
+            except OSError:
+                pass
             self._maybe_alert(m, b)
         self.updated.emit()
 
@@ -168,3 +173,73 @@ class BatteryMonitor(QObject):
         """Lowest battery among connected mice (what the tray icon shows)."""
         vals = [b for b in self.levels.values() if b and b.get("percent") is not None]
         return min(vals, key=lambda b: b["percent"]) if vals else None
+
+
+class BatteryGraph(QWidget):
+    """The last few days of battery readings: green while discharging, blue while charging."""
+
+    DAYS = 7
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.samples: list[dict] = []
+        self.low, self.critical = 20, 10
+        self.setMinimumHeight(170)
+
+    def set_samples(self, samples, low=20, critical=10):
+        self.samples, self.low, self.critical = list(samples), low, critical
+        self.update()
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pal = self.palette()
+        text = pal.color(pal.ColorRole.PlaceholderText)
+        left, right, top, bottom = 40, self.width() - 10, 10, self.height() - 24
+        w, h = right - left, bottom - top
+        now = time.time()
+        t0 = now - self.DAYS * 86400
+        x = lambda t: left + (t - t0) / (now - t0) * w  # noqa: E731
+        y = lambda pct: bottom - pct / 100 * h  # noqa: E731
+        grid = QColor(text)
+        grid.setAlpha(60)
+        f = p.font()
+        f.setPointSizeF(max(7.0, f.pointSizeF() * 0.85))
+        p.setFont(f)
+        for pct in (0, 25, 50, 75, 100):
+            p.setPen(QPen(grid, 1))
+            p.drawLine(int(left), int(y(pct)), int(right), int(y(pct)))
+            p.setPen(text)
+            p.drawText(QRectF(0, y(pct) - 8, left - 6, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                       f"{pct}%")
+        for pct, col in ((self.low, AMBER), (self.critical, RED)):
+            c = QColor(col)
+            c.setAlpha(140)
+            p.setPen(QPen(c, 1, Qt.PenStyle.DashLine))
+            p.drawLine(int(left), int(y(pct)), int(right), int(y(pct)))
+        day = time.mktime(time.localtime(t0)[:3] + (0, 0, 0, 0, 0, -1)) + 86400
+        while day < now:
+            p.setPen(QPen(grid, 1))
+            p.drawLine(int(x(day)), int(top), int(x(day)), int(bottom))
+            p.setPen(text)
+            p.drawText(QRectF(x(day) + 3, bottom + 4, 60, 16), Qt.AlignmentFlag.AlignLeft,
+                       time.strftime("%a", time.localtime(day)))
+            day += 86400
+        pts = [s for s in self.samples if s["t"] >= t0]
+        if not pts:
+            p.setPen(text)
+            p.drawText(QRectF(left, top, w, h), Qt.AlignmentFlag.AlignCenter,
+                       "No history yet. MouseForge records the level every 5 minutes\n"
+                       "while its service (or the tray icon) is running.")
+            p.end()
+            return
+        for a, b in zip(pts, pts[1:]):
+            if b["t"] - a["t"] > 6 * 3600:   # a long gap (computer off): don't draw a misleading line
+                continue
+            p.setPen(QPen(QColor("#3daee9") if b["c"] else level_color(b["p"], self.low, self.critical), 2))
+            p.drawLine(int(x(a["t"])), int(y(a["p"])), int(x(b["t"])), int(y(b["p"])))
+        last = pts[-1]
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor("#3daee9") if last["c"] else level_color(last["p"], self.low, self.critical))
+        p.drawEllipse(QRectF(x(last["t"]) - 3.5, y(last["p"]) - 3.5, 7, 7))
+        p.end()

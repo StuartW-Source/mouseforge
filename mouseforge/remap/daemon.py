@@ -623,6 +623,38 @@ def _change_dpi(mouse, target: str):
         log.error("DPI change failed: %s", e)
 
 
+class BatteryRecorder(threading.Thread):
+    """Records each wireless mouse's battery every few minutes, for the history graph and time-left estimate."""
+
+    INTERVAL = 300
+    START_DELAY = 20   # let the session settle first
+
+    def __init__(self, mice_fn):
+        super().__init__(daemon=True, name="battery-recorder")
+        self.mice_fn = mice_fn
+        self.halt = threading.Event()
+        self.ctx: dict[str, tuple] = {}   # group -> (mouse id, DeviceContext)
+
+    def run(self):
+        from .. import battery_history
+        from ..backends import context_for
+        self.halt.wait(self.START_DELAY)
+        while not self.halt.is_set():
+            mice = list(self.mice_fn())
+            groups = {m.group for m in mice}
+            for g in list(self.ctx):
+                if g not in groups:
+                    del self.ctx[g]
+            for m in mice:
+                try:
+                    if self.ctx.get(m.group, (None,))[0] != m.id:
+                        self.ctx[m.group] = (m.id, context_for(m))
+                    battery_history.record(m.id, self.ctx[m.group][1].battery())
+                except Exception as e:
+                    log.debug("battery reading for %s failed: %s", m.name, e)
+            self.halt.wait(self.INTERVAL)
+
+
 class FocusListener(threading.Thread):
     """Owns org.mouseforge.Daemon on the session bus; KWin's script calls WindowActivated on it."""
 
@@ -1127,6 +1159,7 @@ class Daemon:
         self._setup_watches()
         self.sync()
         FocusListener(self.on_focus).start()
+        BatteryRecorder(lambda: self.mice).start()
         self.switcher.start()
         self.next_focus_check = time.monotonic() + FOCUS_CHECK
         self._sync_focus_source()

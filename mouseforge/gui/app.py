@@ -446,6 +446,7 @@ class MainWindow(QMainWindow):
         self._clear_tabs()
         self.hw_widgets, self.ptr_widgets, self.dpi_editor = {}, {}, None
         self.motion_widgets, self.learned_buttons = {}, []
+        self.battery_graph = self.battery_history = None   # rebuilt with the Device page
         ctx = self.ctx
         hw, ptr = ctx.hardware, ctx.pointer
 
@@ -630,6 +631,7 @@ class MainWindow(QMainWindow):
         refresh.clicked.connect(lambda: self._fill_info(probe=True))
         hl.addWidget(refresh, 0, Qt.AlignmentFlag.AlignLeft)
         lay.addWidget(hwbox)
+        lay.addWidget(self._battery_history_box())
         lay.addWidget(self._battery_settings_box())
         lay.addWidget(self._osd_box())
         lay.addWidget(self._startup_box())
@@ -753,6 +755,37 @@ class MainWindow(QMainWindow):
         bb.rejected.connect(dlg.reject)
         v.addWidget(bb)
         dlg.exec()
+
+    def _battery_history_box(self):
+        from .battery import BatteryGraph
+        box = self.battery_history = QGroupBox("Battery history (last 7 days)")
+        v = QVBoxLayout(box)
+        self.battery_estimate = QLabel()
+        self.battery_estimate.setWordWrap(True)
+        self.battery_graph = BatteryGraph()
+        v.addWidget(self.battery_estimate)
+        v.addWidget(self.battery_graph)
+        self._refresh_battery_history()
+        return box
+
+    def _refresh_battery_history(self):
+        from .. import battery_history as bh
+        if not self.ctx or not getattr(self, "battery_graph", None):
+            return
+        hist = bh.load(self.ctx.mouse.id, 7)
+        self.battery_history.setVisible(bool(hist) or bool(self.battery.levels.get(self.ctx.mouse.group)))
+        cfg = settings.load()["battery"]
+        self.battery_graph.set_samples(hist, int(cfg["low"]), int(cfg["critical"]))
+        est = bh.estimate(hist)
+        if est:
+            per_day = abs(est["rate_per_day"])
+            self.battery_estimate.setText(f"<b>{bh.describe_estimate(est).capitalize()}</b> "
+                                          f"({'charging' if est['charging'] else 'using'} about {per_day:g}% a day "
+                                          "at your recent rate)")
+        elif hist:
+            self.battery_estimate.setText("Time left appears after a few hours of use since the last charge.")
+        else:
+            self.battery_estimate.setText("")
 
     def _battery_settings_box(self):
         cfg = settings.load()
@@ -952,10 +985,14 @@ class MainWindow(QMainWindow):
             icon = "⚡" if b.get("charging") else "🔋"
             short = f"{b['percent']}%" if b.get("percent") is not None else describe_battery(b)
             self.battery_label.setText(f"{icon} <b style='color:{col}'>{short}</b>")
-            self.battery_label.setToolTip(f"Battery: {describe_battery(b)} (refreshed every minute)")
+            from .. import battery_history as bh
+            est = bh.describe_estimate(bh.estimate(bh.load(self.ctx.mouse.id, 7)))
+            self.battery_label.setToolTip(f"Battery: {describe_battery(b)}" + (f", {est}" if est else "") +
+                                          " (refreshed every minute)")
             self.battery_label.setVisible(True)
         else:
             self.battery_label.setVisible(False)
+        self._refresh_battery_history()
         if self.tray:
             self.tray.update_battery()
             self.tray.rebuild()
