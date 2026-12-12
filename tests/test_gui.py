@@ -30,7 +30,8 @@ from mouseforge import devices  # noqa: E402
 
 real = devices.detect
 extra = [devices.Mouse(vendor=0x1532, product=0x0084, name="Razer DeathAdder V2", bus=3, group="fake-razer"),
-         devices.Mouse(vendor=0x1AF3, product=0x0001, name="ZOWIE EC2", bus=3, group="fake-zowie")]
+         devices.Mouse(vendor=0x1AF3, product=0x0001, name="ZOWIE EC2", bus=3, group="fake-zowie"),
+         devices.Mouse(vendor=0x1B1C, product=0x1B5E, name="Corsair HARPOON", bus=3, group="fake-corsair")]
 devices.detect = lambda include_keyboards=False: real() + extra
 from mouseforge.gui import app as A  # noqa: E402
 from mouseforge.gui import theme  # noqa: E402
@@ -74,6 +75,22 @@ try:
     texts = " ".join(lab.text() for lab in w.findChildren(A.QLabel) if lab.isVisible())
     check("Zowie: honest 'no Linux driver' advice", "Zowie" in texts and "buttons" in texts)
     check("Zowie: still gets Pointer and Buttons pages", "Pointer" in tabs() and "Buttons" in tabs())
+    check("multipliers on the Pointer page for any mouse", set(w.motion_widgets) == {"sensitivity", "scroll"})
+    w.motion_widgets["sensitivity"].set(1.5); w._mark_dirty(); w.apply(); pump(0.2)
+    from mouseforge import profiles as P
+    zid = w.ctx.mouse.id
+    check("multiplier saved to the active profile", (P.load(zid, P.get_active(zid)) or {}).get("motion") ==
+          {"sensitivity": 1.5})
+    w.learned_buttons.append("KEY_1"); w._fill_buttons()
+    rows = [w.btn_table.item(r, 0).text() for r in range(w.btn_table.rowCount())]
+    check("detected keyboard-key button gets a row", "Key button (1)" in rows, rows)
+    from mouseforge.gui.detect import DetectButtonDialog
+    dlg = DetectButtonDialog(w, w.ctx.mouse); dlg.show(); pump(0.1)
+    check("detect dialog explains when it can't listen", "Can't" in dlg.msg.text(), dlg.msg.text())
+    dlg.reject()
+    w.device_combo.setCurrentIndex(n_real + 2); pump()
+    texts = " ".join(lab.text() for lab in w.findChildren(A.QLabel) if lab.isVisible())
+    check("Corsair: points to ckb-next", "ckb-next" in texts, texts[:300])
     w.activity_btn.click(); pump(0.1)
     check("Activity button shows the log", w.log.isVisible())
     menu = w.btn_more.menu()

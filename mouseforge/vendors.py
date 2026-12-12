@@ -20,6 +20,7 @@ class Tool:
     packages: dict          # distro family -> package name (None = not packaged there)
     pip: str | None = None  # pip/pipx fallback
     after: str = ""         # extra step after installing
+    external: bool = False  # a separate app the user configures the mouse in (MouseForge can't drive it)
 
 
 TOOLS = {
@@ -33,6 +34,16 @@ TOOLS = {
         "the Razer driver and daemon; DPI, polling rate, lighting and battery for Razer mice",
         {"arch": "openrazer-daemon", "debian": "openrazer-meta", "fedora": "openrazer-meta", "suse": "openrazer-meta"},
         after="sudo gpasswd -a $USER openrazer   # then log out and back in"),
+    "solaar": Tool(
+        "solaar", "Solaar",
+        "Logitech device manager; DPI, report rate, SmartShift and wheel settings for MX and other Logitech mice",
+        {"arch": "solaar", "debian": "solaar", "fedora": "solaar", "suse": "solaar"},
+        pip="solaar", after="unplug and replug the receiver (Solaar installs a udev rule)"),
+    "ckb-next": Tool(
+        "ckb-next", "ckb-next",
+        "the Linux app for Corsair mice and keyboards (DPI, polling rate, lighting)",
+        {"arch": "ckb-next", "debian": "ckb-next", "fedora": "ckb-next", "suse": "ckb-next"},
+        after="sudo systemctl enable --now ckb-next-daemon", external=True),
     "rivalcfg": Tool(
         "rivalcfg", "rivalcfg",
         "SteelSeries mouse configuration (Rival, Sensei, Aerox, Prime...)",
@@ -42,7 +53,8 @@ TOOLS = {
 
 # vendor id -> (vendor name, tools that can configure it, note)
 VENDORS: dict[int, tuple[str, tuple[str, ...], str]] = {
-    0x046D: ("Logitech", ("libratbag",), ""),
+    0x046D: ("Logitech", ("libratbag", "solaar"),
+             "libratbag covers most G-series gaming mice; Solaar covers MX, M-series and other office mice."),
     0x1532: ("Razer", ("openrazer",), ""),
     0x1038: ("SteelSeries", ("rivalcfg", "libratbag"), ""),
     0x0B05: ("ASUS ROG", ("libratbag",), ""),
@@ -50,7 +62,7 @@ VENDORS: dict[int, tuple[str, tuple[str, ...], str]] = {
     0x258A: ("Glorious / SinoWealth", ("libratbag",),
              "MouseForge has a native driver for the Model D 2 PRO / O 2 PRO 4K/8K; older Glorious models "
              "(Model O/D/I) go through libratbag."),
-    0x1B1C: ("Corsair", (), "Corsair mice are configured with ckb-next, a separate app."),
+    0x1B1C: ("Corsair", ("ckb-next",), "Corsair mice are configured with ckb-next, a separate app."),
     0x1AF3: ("Zowie (BenQ)", (), "Zowie mice are driverless: DPI and polling rate are set with the buttons "
                                  "underneath the mouse."),
     0x3554: ("Compx (VXE, ATK and some Pulsar mice)", (),
@@ -62,7 +74,20 @@ VENDORS: dict[int, tuple[str, tuple[str, ...], str]] = {
              "Generic controller vendor ID used by many budget gaming mice; libratbag supports only the "
              "Mars Gaming MM4 among them."),
     0x28DA: ("G.Skill", ("libratbag",), "libratbag supports the MX-780."),
-    0x1EA7: ("Etekcity (generic)", ("libratbag",), "libratbag supports the Scroll Alpha."),
+    0x1EA7: ("Sharkoon", ("libratbag",), "This vendor ID is also used by Etekcity; libratbag supports the "
+                                         "Etekcity Scroll Alpha."),
+    0x2516: ("Cooler Master", (), "Configured with Cooler Master's MasterPlus+ (Windows); some newer models "
+                                  "have a web configurator that works in a Chromium-based browser."),
+    0x0738: ("Mad Catz", (), ""),
+    0x145F: ("Trust", (), ""),
+    0x2717: ("Xiaomi", (), ""),
+    0x1915: ("Nordic Semiconductor (generic wireless)", (),
+             "Generic wireless chip vendor ID used by many 2.4 GHz mice (e.g. ATK, Lamzu, some Pulsar). They're "
+             "usually configured with the maker's web configurator in a Chromium-based browser (WebHID)."),
+    0x0461: ("Primax (OEM)", (), "Makes mice sold under Dell, HP, Lenovo and other brands."),
+    0x1C4F: ("SiGma Micro (generic)", (), "Generic controller vendor ID used by many budget mice."),
+    0x0C45: ("Microdia (generic)", (), "Generic controller vendor ID used by many budget mice."),
+    0x1BCF: ("Sunplus (generic)", (), "Generic controller vendor ID used by many budget mice."),
     0x1D50: ("OpenMoko (open hardware)", ("libratbag",), "openinput-based mice are supported by libratbag."),
     0x045E: ("Microsoft", (), ""),
     0x413C: ("Dell", (), ""),
@@ -114,6 +139,10 @@ def tool_installed(key: str) -> bool:
         return bool(shutil.which("ratbagd") or os.path.exists("/usr/bin/ratbagd") or shutil.which("ratbagctl"))
     if key == "openrazer":
         return bool(shutil.which("openrazer-daemon") or os.path.exists("/usr/bin/openrazer-daemon"))
+    if key == "ckb-next":
+        return bool(shutil.which("ckb-next") or shutil.which("ckb-next-daemon"))
+    if key == "solaar":
+        return bool(shutil.which("solaar"))
     if key == "rivalcfg":
         try:
             import importlib.util
@@ -175,15 +204,47 @@ def openrazer_access() -> dict | None:
             "fix": f"sudo gpasswd -a $USER {group}   # then log out and back in"}
 
 
+USB_IDS = ("/usr/share/hwdata/usb.ids", "/usr/share/misc/usb.ids", "/usr/share/usb.ids")
+_usb_names: dict[int, str] | None = None
+
+UNKNOWN_NOTE = ("No Linux driver is known for this maker's hardware settings. Many mice from smaller brands "
+                "are set with buttons on the mouse or with the maker's web configurator in a Chromium-based "
+                "browser (WebHID). Settings saved on the mouse that way keep working here.")
+
+
+def vendor_name(vid: int) -> str:
+    """Name from the system's USB ID database (hwdata), for makers not in VENDORS."""
+    global _usb_names
+    if _usb_names is None:
+        _usb_names = {}
+        for path in USB_IDS:
+            try:
+                with open(path, encoding="utf-8", errors="replace") as f:
+                    for line in f:
+                        if len(line) > 6 and line[4:6] == "  " and not line[0] in "#\t":
+                            try:
+                                _usb_names[int(line[:4], 16)] = line[6:].strip()
+                            except ValueError:
+                                continue
+                break
+            except OSError:
+                continue
+    return _usb_names.get(vid, f"vendor {vid:04x}")
+
+
 def advice(mouse) -> dict:
     """What to tell the user about a mouse no hardware backend claimed.
 
     Returns {"vendor", "note", "tools": [{"tool", "installed", "command"}]}.
     """
-    name, tool_keys, note = VENDORS.get(mouse.vendor, (f"vendor {mouse.vendor:04x}", (), ""))
+    if mouse.vendor in VENDORS:
+        name, tool_keys, note = VENDORS[mouse.vendor]
+    else:
+        name, tool_keys, note = vendor_name(mouse.vendor), (), UNKNOWN_NOTE
     access = openrazer_access() if "openrazer" in tool_keys else None
-    tools = []
+    tools, apps = [], []
     for k in tool_keys:
         t = TOOLS[k]
-        tools.append({"tool": t, "installed": tool_installed(k), "command": install_command(t)})
-    return {"vendor": name, "note": note, "tools": tools, "access": access}
+        (apps if t.external else tools).append({"tool": t, "installed": tool_installed(k),
+                                                "command": install_command(t)})
+    return {"vendor": name, "note": note, "tools": tools, "apps": apps, "access": access}

@@ -47,6 +47,27 @@ REL_HWHEEL, REL_WHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES = 0x06, 0x08, 0x0B, 0
 _TYPE_KEY, _TYPE_REL = b"\x01", b"\x02"
 
 
+def grab_nodes(mouse, profile: dict) -> list:
+    """Event nodes to grab: the pointer/button nodes, plus any other node of the same mouse that sends a
+    remapped code (MMO side buttons often arrive as number keys on the mouse's keyboard interface)."""
+    from .. import devices as _d
+    names = set(profile.get("buttons") or {}) | set(profile.get("buttons_shift") or {})
+    codes = {c for c in map(_d.code_of, names) if c is not None}
+    return [e for e in mouse.events if e.is_pointer or e.mouse_buttons or (codes & e.keys)]
+
+
+def motion_of(profile: dict | None) -> dict:
+    from .. import motion
+    return motion.clean((profile or {}).get("motion"))
+
+
+def wants_session(profile: dict | None) -> bool:
+    """Does this profile need the mouse grabbed (remaps, or motion scaling)?"""
+    from .. import motion
+    return bool(profile and (profile.get("buttons") or profile.get("buttons_shift")
+                             or motion.clean(profile.get("motion"))))
+
+
 class Session:
     """One grabbed physical mouse and its virtual twin.
 
@@ -65,7 +86,7 @@ class Session:
         self.devs: list = []
         self.out = bytearray()
 
-        nodes = [e for e in mouse.events if e.is_pointer or e.mouse_buttons]
+        nodes = grab_nodes(mouse, profile)
         self.node_paths = tuple(sorted(n.path for n in nodes))
         rels: set[int] = set()
         try:
@@ -100,6 +121,7 @@ class Session:
         self.sniper_acc = {REL_X: 0.0, REL_Y: 0.0}  # sub-pixel remainders while sniping
         self.layer = 0
         self.set_map(profile.get("buttons", {}), profile.get("buttons_shift", {}))
+        self.set_motion(profile.get("motion"))
         log.info("grabbed %s (%s) with %d mapping(s): %s", mouse.name, ", ".join(d.path for d in self.devs),
                  len(self.map), ", ".join(self.map))
         self.worker(self._apply_pointer_to_virtual)
@@ -118,9 +140,29 @@ class Session:
         self.map = dict(mapping)
         self.shift_map = {k: v for k, v in (shift_mapping or {}).items() if v.get("type") != "layer"}
         names = set(self.map) | set(self.shift_map)
-        self.watched = {code: name for code, (name, _l) in devices.BUTTON_NAMES.items() if name in names}
+        self.watched = {}
+        for name in names:
+            code = devices.code_of(name)
+            if code is not None:
+                self.watched[code] = name
         self.wheel_v = bool({"WHEEL_UP", "WHEEL_DOWN"} & names)
         self.wheel_h = bool({"WHEEL_LEFT", "WHEEL_RIGHT"} & names)
+
+    def set_motion(self, motion_settings: dict | None):
+        from .. import motion
+        m = motion.full(motion_settings)
+        self.gain = float(m["sensitivity"])
+        self.scroll_gain = float(m["scroll"])
+        self.scaling = self.gain != 1.0 or self.scroll_gain != 1.0
+        self.motion_acc = {}   # code -> sub-unit remainder
+
+    def _scaled(self, code: int, value: int, factor: float):
+        """value * factor, carrying the fraction to the next event so slow movement isn't lost."""
+        acc = self.motion_acc.get(code, 0.0) + value * factor
+        whole = int(acc)
+        self.motion_acc[code] = acc - whole
+        if whole:
+            self.out += EVENT.pack(0, 0, EV_REL, code, whole)
 
     def reset_outputs(self):
         """Release everything we're holding, stop macros, and drop sniper/layer state."""
@@ -211,12 +253,13 @@ class Session:
         """Translate one batch of raw input_event structs and forward it to the virtual device."""
         types = data[16::EV_SIZE]          # low byte of each event's type
         if not (self.watched and _TYPE_KEY in types) and not (
-                (self.snipers or self.wheel_v or self.wheel_h) and _TYPE_REL in types):
+                (self.snipers or self.wheel_v or self.wheel_h or self.scaling) and _TYPE_REL in types):
             os.write(self.ui_fd, data)     # fast path: nothing to translate in this batch
             return
         out = self.out = bytearray()
         mv = memoryview(data)
-        factor = min(self.snipers.values()) if self.snipers else None
+        factor = min(self.snipers.values()) if self.snipers else 1.0
+        factor *= self.gain
         for i, (_s, _us, t, c, v) in enumerate(EVENT.iter_unpack(data)):
             raw = mv[i * EV_SIZE:(i + 1) * EV_SIZE]
             if t == EV_KEY and c in self.watched:
@@ -238,7 +281,7 @@ class Session:
                     out += raw                   # autorepeat of an unmapped press
                 continue
             if t == EV_REL:
-                if factor is not None and c in (REL_X, REL_Y):
+                if factor != 1.0 and c in (REL_X, REL_Y):
                     acc = self.sniper_acc[c] + v * factor
                     whole = int(acc)
                     self.sniper_acc[c] = acc - whole
@@ -256,6 +299,9 @@ class Session:
                         for _ in range(abs(v)):
                             self._do(src, action, 1)
                             self._do(src, action, 0)
+                    continue
+                if self.scroll_gain != 1.0 and c in (REL_WHEEL, REL_HWHEEL, REL_WHEEL_HI_RES, REL_HWHEEL_HI_RES):
+                    self._scaled(c, v, self.scroll_gain)
                     continue
             elif t == EV_SYN and c == SYN_DROPPED:
                 continue
@@ -711,7 +757,7 @@ class Daemon:
             if not name:
                 continue
             prof = profiles.load(m.id, name)
-            if prof and (prof.get("buttons") or prof.get("buttons_shift")):
+            if wants_session(prof):
                 out[m.group] = (m, prof)
         return out
 
@@ -732,7 +778,7 @@ class Daemon:
                 self._drop(group)
                 continue
             m, prof = desired[group]
-            nodes = tuple(sorted(e.path for e in m.events if e.is_pointer or e.mouse_buttons))
+            nodes = tuple(sorted(e.path for e in grab_nodes(m, prof)))
             if nodes != s.node_paths or m.name != s.mouse.name:
                 self._drop(group)          # device re-enumerated: re-grab below
                 continue
@@ -741,6 +787,9 @@ class Daemon:
                 s.set_map(prof.get("buttons", {}), prof.get("buttons_shift", {}))
                 log.info("%s: button map updated (%s%s)", m.name, ", ".join(s.map),
                          f"; shift layer: {', '.join(s.shift_map)}" if s.shift_map else "")
+            if motion_of(prof) != motion_of(s.profile):
+                s.set_motion(prof.get("motion"))
+                log.info("%s: motion scaling %s", m.name, motion_of(prof) or "off")
             old_pointer = s.profile.get("pointer")
             s.profile = prof
             if prof.get("pointer") and prof.get("pointer") != old_pointer:

@@ -101,6 +101,22 @@ def _parse_value(key, raw):
     return raw
 
 
+MOTION_KEYS = {"sensitivity_multiplier": "sensitivity", "multiplier": "sensitivity", "mult": "sensitivity",
+               "scroll_multiplier": "scroll"}
+
+
+def _profile_for_edit(m) -> str:
+    """The active profile's name, creating "Default" from current settings if there's none."""
+    name = profiles.get_active(m.id)
+    if not name or profiles.load(m.id, name) is None:   # none yet, or the active one was deleted
+        name = "Default"
+        cur = context_for(m).read()
+        profiles.save(m.id, name, device_name=m.name, hardware=cur["hardware"], pointer=cur["pointer"])
+        profiles.set_active(m.id, name)
+        print(f"created profile '{name}' from current settings")
+    return name
+
+
 def cmd_set(args):
     m = _pick(args)
     ctx = context_for(m)
@@ -108,13 +124,22 @@ def cmd_set(args):
     hw_keys = {c.key for c in caps["hardware"]}
     ptr_keys = {c.key for c in caps["pointer"]}
     out = {"hardware": {}, "pointer": {}}
+    motion_vals = {}
     for item in args.settings:
         if "=" not in item:
             sys.exit(f"expected key=value, got {item!r}")
         k, v = item.split("=", 1)
-        k = ALIASES.get(k.strip().lower().replace("-", "_"), k.strip().lower().replace("-", "_"))
+        k = k.strip().lower().replace("-", "_")
+        if k in MOTION_KEYS:
+            try:
+                motion_vals[MOTION_KEYS[k]] = float(v)
+            except ValueError:
+                sys.exit(f"error: {k}={v!r} isn't a number")
+            continue
+        k = ALIASES.get(k, k)
         if k not in hw_keys | ptr_keys:
-            sys.exit(f"{m.name} has no setting {k!r}. Available: {', '.join(sorted(hw_keys | ptr_keys))}")
+            avail = sorted(hw_keys | ptr_keys | {"sensitivity_multiplier", "scroll_multiplier"})
+            sys.exit(f"{m.name} has no setting {k!r}. Available: {', '.join(avail)}")
         try:
             out["hardware" if k in hw_keys else "pointer"][k] = _parse_value(k, v)
         except ValueError:
@@ -130,6 +155,14 @@ def cmd_set(args):
             print(line)
     except (BackendError, ValueError) as e:
         sys.exit(f"error: {e}")
+    if motion_vals:   # done by the remap service, so it always lives in the active profile
+        from . import motion
+        name = _profile_for_edit(m)
+        data = profiles.load(m.id, name) or {}
+        new = motion.full({**motion.full(data.get("motion")), **motion_vals})
+        profiles.save(m.id, name, device_name=m.name, hardware=data.get("hardware"), pointer=data.get("pointer"),
+                      buttons=data.get("buttons"), motion=new)
+        print(f"sensitivity x{new['sensitivity']}, scroll x{new['scroll']} (profile '{name}', via the remap service)")
     if args.save:
         name = profiles.get_active(m.id)
         if not name:
@@ -157,23 +190,21 @@ def cmd_get(args):
 def cmd_map(args):
     m = _pick(args)
     valid = {code for code, _ in m.buttons}
-    src = args.button.upper()
+    src = args.button.strip()
     src = {"LEFT": "BTN_LEFT", "RIGHT": "BTN_RIGHT", "MIDDLE": "BTN_MIDDLE", "BACK": "BTN_SIDE",
-           "SIDE": "BTN_SIDE", "FORWARD": "BTN_EXTRA", "EXTRA": "BTN_EXTRA"}.get(src, src)
-    if src not in valid:
-        sys.exit(f"{m.name} has no input {src}. Available: {', '.join(sorted(valid))}")
+           "SIDE": "BTN_SIDE", "FORWARD": "BTN_EXTRA", "EXTRA": "BTN_EXTRA"}.get(src.upper(), src)
+    if not src.startswith("BTN_0x"):
+        src = src.upper()
+    code = devices.code_of(src)
+    sends = any(code in e.keys for e in m.events) if code is not None else False
+    if src not in valid and not sends:   # keys from the mouse's own keyboard interface count too
+        sys.exit(f"{m.name} has no input {src}. Available: {', '.join(sorted(valid))} "
+                 f"(find others with: mouseforge debug buttons)")
     try:
         action = actions.parse_cli_action(args.action)
     except ValueError as e:
         sys.exit(f"error: {e}")
-    name = profiles.get_active(m.id)
-    if not name or profiles.load(m.id, name) is None:   # none yet, or the active one was deleted
-        name = "Default"
-        ctx = context_for(m)
-        cur = ctx.read()
-        profiles.save(m.id, name, device_name=m.name, hardware=cur["hardware"], pointer=cur["pointer"])
-        profiles.set_active(m.id, name)
-        print(f"created profile '{name}' from current settings")
+    name = _profile_for_edit(m)
     data = profiles.load(m.id, name)
     buttons, shift = data.get("buttons", {}), data.get("buttons_shift", {})
     target = shift if args.shift else buttons
@@ -362,6 +393,18 @@ def cmd_debug(args):
     import time
     from . import hzmeter
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)   # quit quietly when piped into `head` etc.
+    if args.what == "buttons":
+        from . import buttonprobe
+        m = _pick(args)
+        print(f"Press buttons on {m.name} (Ctrl+C to stop). Each line is the name to use with `mouseforge map`.")
+        try:
+            buttonprobe.watch(m, args.seconds,
+                              lambda n: print(f"  {n:<22} {devices.code_label(n)}", flush=True))
+        except OSError as e:
+            sys.exit(f"error: {e}")
+        except KeyboardInterrupt:
+            pass
+        return 0
     m = _pick(args)
     ctx = context_for(m)
     expected, note = hzmeter.expected_rate(ctx)
@@ -521,8 +564,9 @@ def build_parser():
     s = sub.add_parser("doctor", help="check your setup and show how to fix anything missing")
     s.set_defaults(fn=cmd_doctor)
 
-    s = sub.add_parser("debug", help="live diagnostics, e.g. `debug hz` shows the real polling rate vs the setting")
-    s.add_argument("what", choices=["hz"], help="hz: measure the polling rate live")
+    s = sub.add_parser("debug", help="live diagnostics: `debug hz` (real polling rate), `debug buttons` (what each button sends)")
+    s.add_argument("what", choices=["hz", "buttons"],
+                   help="hz: measure the polling rate live; buttons: show what each button sends")
     s.add_argument("--seconds", type=float, default=0, help="stop after this many seconds (default: until Ctrl+C)")
     s.add_argument("--log", metavar="FILE", help="also append each reading to FILE")
     s.set_defaults(fn=cmd_debug)

@@ -17,15 +17,19 @@ SOURCE = sys.argv[1]
 
 
 def fake_detect(include_keyboards=False):
+    """The test mouse: SOURCE plus, when present, its "SOURCE Keyboard" interface."""
+    events = []
     for path in evdev.list_devices():
         d = evdev.InputDevice(path)
-        if d.name == SOURCE:
+        if d.name in (SOURCE, SOURCE + " Keyboard"):
             caps = d.capabilities()
-            d.close()
-            ev = devices.EventNode(path, path.split("/")[-1], SOURCE, set(caps[1]), set(caps[2]))
-            return [devices.Mouse(vendor=0x1234, product=0x5678, name="mfbench", bus=3, events=[ev], group="bench")]
+            events.append(devices.EventNode(path, path.split("/")[-1], d.name, set(caps.get(1, [])),
+                                            set(caps.get(2, []))))
         d.close()
-    return []
+    if not any(n.name == SOURCE for n in events):
+        return []
+    events.sort(key=lambda n: n.name != SOURCE)
+    return [devices.Mouse(vendor=0x1234, product=0x5678, name="mfbench", bus=3, events=events, group="bench")]
 
 
 devices.detect = fake_detect

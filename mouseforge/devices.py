@@ -18,7 +18,6 @@ SYS_HIDRAW = Path("/sys/class/hidraw")
 
 EV_KEY, EV_REL = 0x01, 0x02
 REL_X, REL_WHEEL, REL_HWHEEL = 0x00, 0x08, 0x06
-BTN_MOUSE_FIRST, BTN_MOUSE_LAST = 0x110, 0x117   # BTN_LEFT .. BTN_TASK
 BTN_LEFT = 0x110
 
 BUTTON_NAMES = {
@@ -31,6 +30,78 @@ BUTTON_NAMES = {
     0x116: ("BTN_BACK", "Back"),
     0x117: ("BTN_TASK", "Task"),
 }
+# Every button code a mouse can send. The kernel numbers a mouse's HID buttons from BTN_LEFT (0x110): buttons
+# 9-16 land on 0x118-0x11f, which have no names. Some mice report extra buttons in the BTN_MISC range
+# (BTN_0..), and very large button counts spill into BTN_TRIGGER_HAPPY.
+MOUSE_BUTTON_RANGES = ((0x100, 0x10F), (0x110, 0x11F), (0x2C0, 0x2E7))
+
+
+def is_mouse_button(code: int) -> bool:
+    return any(lo <= code <= hi for lo, hi in MOUSE_BUTTON_RANGES)
+
+
+def _ecodes():
+    try:
+        from evdev import ecodes
+        return ecodes
+    except Exception:
+        return None
+
+
+def code_name(code: int) -> str:
+    """Stable name for an input code, used as the key in profiles ("BTN_SIDE", "KEY_1", "BTN_0x118")."""
+    if code in BUTTON_NAMES:
+        return BUTTON_NAMES[code][0]
+    if 0x118 <= code <= 0x11F:
+        return f"BTN_{code:#x}"
+    ec = _ecodes()
+    if ec:
+        n = ec.BTN.get(code) or ec.KEY.get(code)
+        if isinstance(n, (list, tuple)):
+            n = n[0]
+        if n:
+            return n
+    return f"CODE_{code}"
+
+
+def code_of(name: str) -> int | None:
+    """Inverse of code_name (None for wheel inputs and unknown names)."""
+    for code, (n, _l) in BUTTON_NAMES.items():
+        if n == name:
+            return code
+    if name.startswith("BTN_0x"):
+        return int(name[4:], 16)
+    if name.startswith("CODE_") and name[5:].isdigit():
+        return int(name[5:])
+    ec = _ecodes()
+    if ec and (name.startswith("KEY_") or name.startswith("BTN_")):
+        c = ec.ecodes.get(name)
+        return c if isinstance(c, int) else None
+    return None
+
+
+def code_label(name: str) -> str:
+    """Human label for a profile input name."""
+    for _c, (n, label) in BUTTON_NAMES.items():
+        if n == name:
+            return label
+    for n, label in WHEEL_INPUTS:
+        if n == name:
+            return label
+    code = code_of(name)
+    if code is None:
+        return name
+    if 0x118 <= code <= 0x11F:
+        return f"Button {code - 0x110 + 1}"
+    if 0x100 <= code <= 0x10F:
+        return f"Extra button {code - 0x100 + 1}"
+    if 0x2C0 <= code <= 0x2E7:
+        return f"Extra button {code - 0x2C0 + 17}"
+    if name.startswith("KEY_"):
+        return f"Key button ({name[4:].replace('_', ' ').title()})"
+    return name
+
+
 # Wheel "buttons" that can also be remapped
 WHEEL_INPUTS = [
     ("WHEEL_UP", "Wheel up"),
@@ -119,7 +190,11 @@ class EventNode:
 
     @property
     def mouse_buttons(self) -> set[int]:
-        return {k for k in self.keys if BTN_MOUSE_FIRST <= k <= BTN_MOUSE_LAST}
+        # Consumer Control interfaces advertise BTN_0 without ever sending it, so the BTN_MISC and
+        # BTN_TRIGGER_HAPPY ranges only count on the node that actually moves the pointer.
+        if self.is_pointer:
+            return {k for k in self.keys if is_mouse_button(k)}
+        return {k for k in self.keys if 0x110 <= k <= 0x11F}
 
 
 @dataclass
@@ -151,7 +226,7 @@ class Mouse:
         codes: set[int] = set()
         for e in self.events:
             codes |= e.mouse_buttons
-        out = [BUTTON_NAMES[c] for c in sorted(codes) if c in BUTTON_NAMES]
+        out = [(code_name(c), code_label(code_name(c))) for c in sorted(codes)]
         rels: set[int] = set()
         for e in self.pointer_nodes:
             rels |= e.rels

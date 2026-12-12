@@ -10,10 +10,11 @@ from .glorious_core2 import GloriousCore2
 from .openrazer import OpenRazer
 from .ratbag import Ratbag
 from .rivalcfg_backend import RivalCfg
+from .solaar_backend import Solaar
 
 # Order matters: the first backend whose probe() succeeds wins for that role.
 # libratbag before rivalcfg: ratbag can read settings back, rivalcfg can't.
-HARDWARE_BACKENDS = [GloriousCore2, OpenRazer, Ratbag, RivalCfg]
+HARDWARE_BACKENDS = [GloriousCore2, OpenRazer, Ratbag, RivalCfg, Solaar]   # Solaar last: slowest to probe
 POINTER_BACKENDS = [KdePointer, GsettingsPointer, HyprlandPointer, SwayPointer, XinputPointer]
 
 
@@ -107,8 +108,9 @@ def context_for(mouse) -> DeviceContext:
         from .. import vendors
         ctx.advice = vendors.advice(mouse)
     if not ctx.pointer:
-        notes.append("Pointer settings aren't supported on this desktop yet (supported: KDE Plasma, GNOME, Cinnamon, "
-                     "Budgie, Hyprland, Sway and any X11 desktop).")
+        notes.append("This desktop's own pointer settings can't be changed from here (supported: KDE Plasma, GNOME, "
+                     "Cinnamon, Budgie, Hyprland, Sway and any X11 desktop). The sensitivity and scroll "
+                     "multipliers on the Pointer page work everywhere.")
     ctx.notes = notes
     return ctx
 

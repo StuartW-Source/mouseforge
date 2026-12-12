@@ -12,7 +12,11 @@ from PyQt6.QtWidgets import (QDialog, QDialogButtonBox, QDoubleSpinBox, QFormLay
 from .. import devices
 from ..hzmeter import HzMonitor, nearest_rate, verdict
 
-BUTTON_LABELS = {code: label for code, (_n, label) in devices.BUTTON_NAMES.items()}
+
+
+def button_label(code: int) -> str:
+    return devices.code_label(devices.code_name(code))
+
 VERDICT_COLORS = {"ok": "#27ae60", "low": "#da4453", "high": "#f67400", "unknown": "palette(placeholder-text)"}
 
 
@@ -164,7 +168,7 @@ class MouseTester(QDialog):
 
     # -- data from the reader thread -----------------------------------------
     def _on_key(self, code, value, ts):
-        if code in BUTTON_LABELS:
+        if devices.is_mouse_button(code):
             with self.clicks_lock:
                 self.clicks.key(code, value, ts)
                 self.clicks_changed = True
@@ -263,7 +267,7 @@ class MouseTester(QDialog):
         self.click_table.setRowCount(len(rows))
         for r, (code, st) in enumerate(rows):
             gap = f"{st['min_gap'] * 1000:.0f} ms" if st["min_gap"] is not None else "–"
-            vals = [BUTTON_LABELS.get(code, str(code)), str(st["clicks"]), str(st["chatter"]), gap]
+            vals = [button_label(code), str(st["clicks"]), str(st["chatter"]), gap]
             for c, val in enumerate(vals):
                 it = QTableWidgetItem(val)
                 if c == 2 and st["chatter"]:

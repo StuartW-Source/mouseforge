@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (QApplication, QCheckBox, QListWidget, QStackedWidge
                              QSizePolicy, QSpinBox, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QToolButton,
                              QVBoxLayout, QWidget)
 
-from .. import APP_NAME, __version__, devices, paths, profiles, settings
+from .. import APP_NAME, __version__, devices, motion, paths, profiles, settings
 from ..backends import BackendError, context_for
 from ..remap import actions
 from .action_dialog import ActionDialog
@@ -67,6 +67,8 @@ class MainWindow(QMainWindow):
         self.ctx = None
         self.hw_widgets: dict[str, CapWidget] = {}
         self.ptr_widgets: dict[str, CapWidget] = {}
+        self.motion_widgets: dict[str, CapWidget] = {}
+        self.learned_buttons: list[str] = []
         self.dpi_editor: DpiStagesEditor | None = None
         self.buttons_map: dict[str, dict] = {}
         self.shift_map: dict[str, dict] = {}      # mappings used while a "shift layer" button is held
@@ -441,6 +443,7 @@ class MainWindow(QMainWindow):
     def _build_tabs(self):
         self._clear_tabs()
         self.hw_widgets, self.ptr_widgets, self.dpi_editor = {}, {}, None
+        self.motion_widgets, self.learned_buttons = {}, []
         ctx = self.ctx
         hw, ptr = ctx.hardware, ctx.pointer
 
@@ -521,7 +524,14 @@ class MainWindow(QMainWindow):
             tip.setObjectName("hint")
             lay.addWidget(tip)
         else:
-            lay.addWidget(QLabel("Pointer settings aren't supported on this desktop (KDE Plasma and GNOME are)."))
+            msg = QLabel("MouseForge can't change this desktop's own pointer settings (it supports KDE Plasma, GNOME, "
+                         "Cinnamon, Budgie, Hyprland, Sway and X11). The multipliers below work everywhere.")
+            msg.setWordWrap(True)
+            lay.addWidget(msg)
+        box = QGroupBox("Applied by MouseForge (any desktop)")
+        bl = QVBoxLayout(box)
+        self._add_caps(bl, motion.CAPS, self.motion_widgets)
+        lay.addWidget(box)
         self.tabs.addTab(page, QIcon.fromTheme("transform-move"), "Pointer")
 
         # Buttons tab
@@ -559,6 +569,14 @@ class MainWindow(QMainWindow):
         self.btn_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.btn_table.cellDoubleClicked.connect(lambda r, _c: self._edit_button(r))
         lay.addWidget(self.btn_table)
+        detect_row = QHBoxLayout()
+        detect = QPushButton("Detect a button…")
+        detect.setToolTip("Press any button to find it, including buttons that send keyboard keys "
+                          "(MMO side panels) or have no standard name")
+        detect.clicked.connect(self._detect_button)
+        detect_row.addWidget(detect)
+        detect_row.addStretch()
+        lay.addLayout(detect_row)
         note = QLabel("Remaps are software-based (evdev/uinput), work with any mouse, and are saved with the profile. "
                       "Buttons handled inside the mouse (like the DPI button) don't reach the computer and can't be "
                       "remapped this way.")
@@ -638,7 +656,25 @@ class MainWindow(QMainWindow):
         box.setObjectName("adv")
         v = QVBoxLayout(box)
         missing = [t for t in adv["tools"] if not t["installed"]]
-        if missing:
+        apps = adv.get("apps") or []
+        if apps and not adv["tools"]:   # configured in a separate app (e.g. Corsair -> ckb-next)
+            a = apps[0]
+            text = (f"<b>{html.escape(adv['vendor'])} mouse: DPI, polling rate and lighting are set in "
+                    f"{html.escape(a['tool'].name)}</b>, {html.escape(a['tool'].what)}. Pointer speed, button "
+                    "remapping and profiles work here as normal.")
+            if a["installed"]:
+                text += f" {html.escape(a['tool'].name)} is installed: open it to change the hardware settings."
+            v.addWidget(QLabel(text, wordWrap=True))
+            if not a["installed"]:
+                row = QHBoxLayout()
+                cmd = QLabel(f"<code>{html.escape(a['command']).replace(chr(10), '<br>')}</code>")
+                cmd.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+                row.addWidget(cmd, 1)
+                copy = QPushButton(QIcon.fromTheme("edit-copy"), "Copy")
+                copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(a["command"]))
+                row.addWidget(copy)
+                v.addLayout(row)
+        elif missing:
             t = missing[0]
             head = (f"<b>{html.escape(adv['vendor'])} mouse: install {html.escape(t['tool'].name)} to change DPI, "
                     f"polling rate{' and lighting' if t['tool'].key != 'libratbag' else ''} on the mouse.</b><br>"
@@ -904,7 +940,12 @@ class MainWindow(QMainWindow):
                                 ("" if has_layer else "Tip: set a button to \"Shift layer (hold)\" to get a "
                                  "second set of mappings."))
         current = self.shift_map if self.editing_shift else self.buttons_map
-        inputs = self.ctx.mouse.buttons
+        inputs = list(self.ctx.mouse.buttons)
+        known = {code for code, _ in inputs}
+        for code in list(self.buttons_map) + list(self.shift_map) + self.learned_buttons:
+            if code not in known:   # detected buttons (keyboard-interface keys, unnamed buttons)
+                inputs.append((code, devices.code_label(code)))
+                known.add(code)
         self.btn_table.setRowCount(len(inputs))
         for r, (code, label) in enumerate(inputs):
             it = QTableWidgetItem(label)
@@ -928,6 +969,23 @@ class MainWindow(QMainWindow):
             b.setEnabled(not (self.editing_shift and is_shift_button))
             b.clicked.connect(lambda _=False, row=r: self._edit_button(row))
             self.btn_table.setCellWidget(r, 2, b)
+
+    def _detect_button(self):
+        if not self.ctx:
+            return
+        from .detect import DetectButtonDialog
+        dlg = DetectButtonDialog(self, self.ctx.mouse)
+        if not dlg.exec() or not dlg.result_name:
+            return
+        name = dlg.result_name
+        if name not in self.learned_buttons:
+            self.learned_buttons.append(name)
+        self._fill_buttons()
+        for r in range(self.btn_table.rowCount()):
+            if self.btn_table.item(r, 0).data(Qt.ItemDataRole.UserRole) == name:
+                self.btn_table.selectRow(r)
+                self._edit_button(r)
+                break
 
     def _edit_button(self, row):
         if not self.ctx:   # no mouse connected
@@ -990,7 +1048,9 @@ class MainWindow(QMainWindow):
                 hw["active_stage"] = self.dpi_editor.active()
         ptr = {k: w.get() for k, w in self.ptr_widgets.items()}
         shift = dict(self.shift_map) if self._has_layer_button() else {}
-        return {"hardware": hw, "pointer": ptr, "buttons": dict(self.buttons_map), "buttons_shift": shift}
+        mot = motion.clean({k: w.get() for k, w in self.motion_widgets.items()})
+        return {"hardware": hw, "pointer": ptr, "buttons": dict(self.buttons_map), "buttons_shift": shift,
+                "motion": mot}
 
     def show_values(self, values: dict):
         self._loading = True
@@ -1005,6 +1065,9 @@ class MainWindow(QMainWindow):
             for k, w in self.ptr_widgets.items():
                 if k in ptr:
                     w.set(ptr[k])
+            mot = motion.full(values.get("motion"))
+            for k, w in self.motion_widgets.items():
+                w.set(mot[k])
             self.buttons_map = dict(values.get("buttons", {}))
             self.shift_map = dict(values.get("buttons_shift", {}))
             self._fill_buttons()
@@ -1021,6 +1084,7 @@ class MainWindow(QMainWindow):
         data = profiles.load(self.ctx.mouse.id, active) if active else None
         cur["buttons"] = (data or {}).get("buttons", {})
         cur["buttons_shift"] = (data or {}).get("buttons_shift", {})
+        cur["motion"] = (data or {}).get("motion", {})
         self.show_values(cur)
         self._set_clean()
 
@@ -1054,21 +1118,23 @@ class MainWindow(QMainWindow):
         dev = self.ctx.mouse.id
         active = profiles.get_active(dev)
         old_data = (profiles.load(dev, active) or {}) if active else {}
-        old = (old_data.get("buttons", {}), old_data.get("buttons_shift", {}))
-        if (vals["buttons"], vals["buttons_shift"]) != old:
+        # ...and so does motion scaling, which the same service applies
+        old = (old_data.get("buttons", {}), old_data.get("buttons_shift", {}), motion.clean(old_data.get("motion")))
+        if (vals["buttons"], vals["buttons_shift"], vals["motion"]) != old:
             if not active:
                 active = "Default"
                 profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=vals["hardware"],
-                              pointer=vals["pointer"], buttons=vals["buttons"], buttons_shift=vals["buttons_shift"])
+                              pointer=vals["pointer"], buttons=vals["buttons"], buttons_shift=vals["buttons_shift"],
+                              motion=vals["motion"])
                 profiles.set_active(dev, active)
-                self.say(f"Created profile '{active}' to hold the button mappings")
+                self.say(f"Created profile '{active}' to hold the button mappings and multipliers")
                 self._refresh_profiles()
             else:
                 data = profiles.load(dev, active)
                 profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=data.get("hardware"),
                               pointer=data.get("pointer"), buttons=vals["buttons"],
-                              buttons_shift=vals["buttons_shift"])
-                self.say(f"Button mappings saved to profile '{active}'")
+                              buttons_shift=vals["buttons_shift"], motion=vals["motion"])
+                self.say(f"Button mappings and multipliers saved to profile '{active}'")
         self._set_clean("<span style='color:#27ae60'>✓ Applied</span>")
 
     # ------------------------------------------------------------------ profiles
@@ -1079,6 +1145,7 @@ class MainWindow(QMainWindow):
             cur[role].update(data.get(role, {}))
         cur["buttons"] = data.get("buttons", {})
         cur["buttons_shift"] = data.get("buttons_shift", {})
+        cur["motion"] = data.get("motion", {})
         self.show_values(cur)
         self._set_clean(f"Profile '{name}'")
 
@@ -1168,7 +1235,7 @@ class MainWindow(QMainWindow):
         hw = self.ctx.hardware.clean(vals["hardware"]) if self.ctx.hardware else {}
         ptr = self.ctx.pointer.clean(vals["pointer"]) if self.ctx.pointer else {}
         p = profiles.save(self.ctx.mouse.id, name, device_name=self.ctx.mouse.name, hardware=hw, pointer=ptr,
-                          buttons=vals["buttons"], buttons_shift=vals["buttons_shift"])
+                          buttons=vals["buttons"], buttons_shift=vals["buttons_shift"], motion=vals["motion"])
         self.say(f"Saved profile '{name}' -> {p}")
         profiles.set_active(self.ctx.mouse.id, name)   # buttons are already in this profile
         if self.dirty and not self._apply_device(vals):

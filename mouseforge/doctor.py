@@ -111,6 +111,12 @@ def mouse_checks(mouse, ctx) -> list[Check]:
         if adv.get("access"):
             out.append(Check(WARN, f"{adv['vendor']} mouse: hardware settings blocked by group membership",
                              adv["access"]["message"], adv["access"]["fix"]))
+        elif adv.get("apps") and not adv["tools"]:
+            a = adv["apps"][0]
+            out.append(Check(INFO, f"{adv['vendor']} mouse: hardware settings are set in {a['tool'].name}",
+                             f"{a['tool'].name} is {a['tool'].what}." +
+                             ("" if a["installed"] else " Install it with the command below."),
+                             "" if a["installed"] else a["command"]))
         elif missing:
             t = missing[0]
             out.append(Check(WARN, f"{adv['vendor']} mouse: hardware settings need {t['tool'].name}",
@@ -125,7 +131,8 @@ def mouse_checks(mouse, ctx) -> list[Check]:
     if ctx.pointer:
         out.append(Check(OK, f"Pointer settings via {ctx.pointer.description}"))
     else:
-        out.append(Check(INFO, "Pointer settings unavailable on this desktop"))
+        out.append(Check(INFO, "This desktop's pointer settings can't be changed from here",
+                         "The sensitivity and scroll multipliers (Pointer page) work on any desktop."))
     if who:
         out.append(Check(INFO, f"Button remapping: unavailable while {who.split(' (')[0]} holds the mouse"))
     else:

@@ -28,7 +28,17 @@ in the app) to see exactly what works on your machine.
 
 ## What works with which mouse
 
-Every mouse gets **pointer settings**, **button remapping**, **profiles** and **per-app switching**.
+Every mouse gets **pointer settings**, **button remapping**, **profiles** and **per-app switching**,
+whatever its brand, and whether it's wired, on a wireless receiver or Bluetooth (including Bluetooth LE),
+a trackball, a vertical mouse or a laptop TrackPoint. That covers:
+- **Every button the mouse sends to the computer**, including buttons 9-16 and up, which have no standard
+  names, and MMO side-panel buttons that arrive as keyboard keys. **Detect a button…** (or
+  `mouseforge debug buttons`) finds them: press the button and it's added to the list.
+- **Sensitivity and scroll multipliers** applied by MouseForge itself. They work on every desktop, even
+  ones with no pointer settings of their own, and give per-mouse control where the desktop only has one
+  global setting (GNOME).
+- **Scroll by holding a button** (for trackballs and mice without a wheel) on KDE, Sway, Hyprland and X11.
+
 On top of that, hardware settings stored on the mouse itself come from whichever driver claims it:
 
 | Mouse | Hardware settings | Driver |
@@ -37,6 +47,8 @@ On top of that, hardware settings stored on the mouse itself come from whichever
 | Razer | DPI / DPI stages, polling rate (incl. HyperPolling where reported), logo / scroll wheel / backlight / side lighting and brightness, sleep timer, battery | [OpenRazer](https://openrazer.github.io/) (your user must be in the `openrazer` group) |
 | Logitech (wired, Lightspeed/Unifying receivers and Bluetooth), ASUS ROG, Roccat, many SteelSeries, older Glorious (Model O/D/I), G.Skill, openinput | DPI stages, polling rate, debounce, angle snapping, LEDs, onboard profiles | libratbag (`ratbagd`, the engine behind Piper) |
 | SteelSeries (Rival, Sensei, Aerox, Prime…) | DPI presets, polling rate, LED colours, light effects, battery | [rivalcfg](https://github.com/flozz/rivalcfg) |
+| Logitech MX, M-series, Lift and other mice libratbag doesn't cover | DPI, report rate, SmartShift, wheel and thumb-wheel options | [Solaar](https://github.com/pwr-Solaar/Solaar) |
+| Corsair | – (set in [ckb-next](https://github.com/ckb-next/ckb-next), which MouseForge points you to) | – |
 | Anything else | – (tells you if the maker has a web/Windows configurator, or if it's set with buttons on the mouse) | – |
 
 Battery also comes from the kernel for mice it reports on (Logitech, many Bluetooth mice). Mice behind a
@@ -64,6 +76,9 @@ doesn't have. On Windows, use the mouse maker's own app.
 | Hyprland | per mouse | re-applied at login | yes |
 | Sway / i3-compatible | per mouse | re-applied at login | yes |
 | Any other X11 desktop (XFCE, MATE, i3, Openbox…) | per mouse (xinput) | re-applied at login | yes (needs `xprop`) |
+| Anything else (niri, COSMIC, Wayfire, river, labwc, gamescope…) | sensitivity and scroll multipliers only | yes (in the profile) | no |
+
+The sensitivity and scroll multipliers on the Pointer page work on every desktop in the table.
 
 ## How it works
 
@@ -156,6 +171,9 @@ which one you need:
   shows a warning on Razer mice, and **Setup check** says whether you still need to join the group or
   just log in again.
 - **rivalcfg**: SteelSeries mice
+- **Solaar**: Logitech mice libratbag doesn't support (MX Master/Anywhere/Vertical, M-series, Lift…)
+- **ckb-next**: Corsair mice. It's a separate app: configure the hardware there; pointer settings,
+  remapping and profiles work in MouseForge as usual.
 
 ## GUI
 
@@ -203,6 +221,9 @@ mouseforge map wheel_up keys:next --shift        # ...so wheel up skips tracks w
 mouseforge map left 'macro-repeat:click left, wait 40' --shift   # rapid-fire while shift is held
 mouseforge map middle "macro:ctrl+c, wait 80, ctrl+v"
 mouseforge map back default                      # undo a remap
+mouseforge map BTN_0x118 keys:f13                # button 9 (find names with: mouseforge debug buttons)
+mouseforge map KEY_1 keys:ctrl+1                 # an MMO side button that sends "1"
+mouseforge set multiplier=1.5 scroll_multiplier=2   # applied by MouseForge, works on any desktop
 mouseforge profile save Gaming
 mouseforge profile apply Desktop
 mouseforge profile next --notify                 # bind this to a global shortcut
@@ -221,6 +242,7 @@ mouseforge restore                               # re-send each mouse's active p
 mouseforge doctor                                # check permissions, services and drivers, with fixes
 mouseforge debug hz                              # live polling rate vs the setting (Ctrl+C to stop)
 mouseforge debug hz --seconds 10 --log hz.txt    # timed run, readings appended to a file
+mouseforge debug buttons                         # press buttons to see what each one sends
 ```
 
 Finding an app's class: switch to it, then open **Automation → Add from recent app**, or run
@@ -281,11 +303,13 @@ mouseforge/
   focus.py              focused-window watchers (KDE, Hyprland, Sway, X11)
   conflicts.py          detecting other remappers that hold the mouse
   hzmeter.py            live polling-rate measurement
+  buttonprobe.py        "detect a button": what a physical button sends
+  motion.py             sensitivity / scroll multipliers applied by the remap service
   doctor.py             setup check
   vendors.py            which driver each brand needs
   watch.py              inotify, so the service sleeps until something changes
   autostart.py, paths.py, settings.py
-  backends/             hardware: glorious_core2, openrazer, ratbag, rivalcfg (+ hidraw ioctls)
+  backends/             hardware: glorious_core2, openrazer, ratbag, rivalcfg, solaar (+ hidraw ioctls)
                         pointer: desktop.py (KDE, GNOME family, Hyprland, Sway, X11)
   remap/                actions.py (action types, macro syntax), daemon.py (evdev → uinput service)
   gui/                  window, theme, sidebar, dialogs, tester, tray, battery

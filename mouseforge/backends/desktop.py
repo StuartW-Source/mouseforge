@@ -40,6 +40,22 @@ def _run(cmd: list[str]) -> subprocess.CompletedProcess:
         return subprocess.CompletedProcess(cmd, 127, "", str(e))
 
 
+# Hold a button and move the mouse to scroll: what trackball users want. evdev code, X11 button number.
+SCROLL_BUTTONS = {"BTN_MIDDLE": (0x112, 2), "BTN_SIDE": (0x113, 8), "BTN_EXTRA": (0x114, 9)}
+BUTTON_SCROLL_CAP = Capability(
+    "button_scroll", "Scroll by holding a button", "choice", "pointer",
+    {"options": [("off", "Off"), ("BTN_MIDDLE", "Hold middle button"), ("BTN_SIDE", "Hold back button"),
+                 ("BTN_EXTRA", "Hold forward button")]},
+    help="Hold the button and move the mouse to scroll. Handy on trackballs and mice without a wheel.")
+
+
+def _scroll_button_name(code) -> str:
+    for name, (c, _x) in SCROLL_BUTTONS.items():
+        if c == code:
+            return name
+    return "off"
+
+
 def _desktop() -> str:
     d = (os.environ.get("XDG_CURRENT_DESKTOP") or "").lower()
     if "kde" in d or "plasma" in d:
@@ -128,10 +144,16 @@ class KdePointer(Backend):
                                {"min": 0.1, "max": 5.0, "step": 0.1},
                                help="Lines per wheel notch multiplier (1.0 = default)."))
         caps.append(Capability("middle_emulation", "Middle-click emulation (left+right)", "bool", "pointer"))
+        if self._get(self.sysnames[0], "supportsScrollOnButtonDown"):
+            caps.append(BUTTON_SCROLL_CAP)
         return caps
 
     def read(self):
         n = self.sysnames[0]
+        extra = {}
+        if self._get(n, "supportsScrollOnButtonDown"):
+            extra["button_scroll"] = (_scroll_button_name(self._get(n, "scrollButton"))
+                                      if self._get(n, "scrollOnButtonDown") else "off")
         flat = self._get(n, "pointerAccelerationProfileFlat")
         return {
             "speed": round(float(self._get(n, "pointerAcceleration") or 0.0), 2),
@@ -140,6 +162,7 @@ class KdePointer(Backend):
             "left_handed": bool(self._get(n, "leftHanded")),
             "scroll_factor": round(float(self._get(n, "scrollFactor") or 1.0), 2),
             "middle_emulation": bool(self._get(n, "middleEmulation")),
+            **extra,
         }
 
     def apply(self, values, only_changed: bool = False):
@@ -169,6 +192,13 @@ class KdePointer(Backend):
         if "scroll_factor" in values:
             props.append(("scrollFactor", GLib.Variant("d", float(values["scroll_factor"])),
                           "ScrollFactor", f"{values['scroll_factor']:.2f}"))
+        if "button_scroll" in values:
+            on = values["button_scroll"] != "off"
+            if on:   # button first, so libinput never scrolls with the old one
+                code = SCROLL_BUTTONS[values["button_scroll"]][0]
+                props.append(("scrollButton", GLib.Variant("u", code), "ScrollButton", str(code)))
+            # KWin stores libinput's scroll method: 4 = on button down, 0 = none
+            props.append(("scrollOnButtonDown", GLib.Variant("b", on), "ScrollMethod", "4" if on else "0"))
 
         errors = []
         for sysname in self.sysnames:
@@ -296,10 +326,10 @@ class HyprlandPointer(WriteOnlyState, Backend):
 
     def capabilities(self):
         return list(POINTER_CAPS) + [Capability("scroll_factor", "Scroll speed", "float", "pointer",
-                                                {"min": 0.1, "max": 5.0, "step": 0.1})]
+                                                {"min": 0.1, "max": 5.0, "step": 0.1}), BUTTON_SCROLL_CAP]
 
     STATE_DEFAULTS = {"speed": 0.0, "accel_profile": "adaptive", "natural_scroll": False, "left_handed": False,
-                      "scroll_factor": 1.0}
+                      "scroll_factor": 1.0, "button_scroll": "off"}
     OPTS = {"speed": "sensitivity", "accel_profile": "accel_profile", "natural_scroll": "natural_scroll",
             "left_handed": "left_handed", "scroll_factor": "scroll_factor"}
 
@@ -326,6 +356,12 @@ class HyprlandPointer(WriteOnlyState, Backend):
             return []
         log = [f"Hyprland device {self.devname}"]
         for k, v in values.items():
+            if k == "button_scroll":
+                if v != "off":
+                    self._keyword("scroll_button", str(SCROLL_BUTTONS[v][0]))
+                self._keyword("scroll_method", "no_scroll" if v == "off" else "on_button_down")
+                log.append(f"  {k} = {v}")
+                continue
             val = str(int(v)) if isinstance(v, bool) else (f"{v:.3f}" if isinstance(v, float) else str(v))
             self._keyword(self.OPTS[k], val)
             log.append(f"  {k} = {v}")
@@ -373,18 +409,22 @@ class SwayPointer(Backend):
     def capabilities(self):
         return list(POINTER_CAPS) + [
             Capability("scroll_factor", "Scroll speed", "float", "pointer", {"min": 0.1, "max": 5.0, "step": 0.1}),
-            Capability("middle_emulation", "Middle-click emulation (left+right)", "bool", "pointer")]
+            Capability("middle_emulation", "Middle-click emulation (left+right)", "bool", "pointer"),
+            BUTTON_SCROLL_CAP]
 
     def read(self):
         for i in self._inputs():
             if i.get("identifier") == self.ident:
                 li = i.get("libinput", {})
+                bscroll = (_scroll_button_name(li.get("scroll_button"))
+                           if li.get("scroll_method") == "on_button_down" else "off")
                 return {"speed": round(float(li.get("accel_speed", 0.0)), 2),
                         "accel_profile": li.get("accel_profile", "adaptive"),
                         "natural_scroll": li.get("natural_scroll") == "enabled",
                         "left_handed": li.get("left_handed") == "enabled",
                         "middle_emulation": li.get("middle_emulation") == "enabled",
-                        "scroll_factor": round(float(i.get("scroll_factor", 1.0)), 2)}
+                        "scroll_factor": round(float(i.get("scroll_factor", 1.0)), 2),
+                        "button_scroll": bscroll}
         return {}
 
     def apply(self, values, only_changed: bool = False):
@@ -396,11 +436,18 @@ class SwayPointer(Backend):
             return []
         log = [f"Sway input {self.ident}"]
         for k, v in values.items():
-            val = ("enabled" if v else "disabled") if isinstance(v, bool) else (f"{v:.3f}" if isinstance(v, float) else str(v))
+            if k == "button_scroll":
+                cmds = [["scroll_method", "none"]] if v == "off" else \
+                    [["scroll_button", v], ["scroll_method", "on_button_down"]]
+            else:
+                val = ("enabled" if v else "disabled") if isinstance(v, bool) else \
+                    (f"{v:.3f}" if isinstance(v, float) else str(v))
+                cmds = [[self.CMDS[k], val]]
             for ident in self.idents:
-                r = _run(["swaymsg", "input", ident, self.CMDS[k], val])
-                if r.returncode:
-                    raise BackendError(f"swaymsg: {r.stdout.strip() or r.stderr.strip()}")
+                for cmd in cmds:
+                    r = _run(["swaymsg", "input", ident, *cmd])
+                    if r.returncode:
+                        raise BackendError(f"swaymsg: {r.stdout.strip() or r.stderr.strip()}")
             log.append(f"  {k} = {v}")
         return log
 
@@ -413,7 +460,9 @@ class XinputPointer(Backend):
     persistent = False
     PROPS = {"speed": "libinput Accel Speed", "accel_profile": "libinput Accel Profile Enabled",
              "natural_scroll": "libinput Natural Scrolling Enabled", "left_handed": "libinput Left Handed Enabled",
-             "middle_emulation": "libinput Middle Emulation Enabled"}
+             "middle_emulation": "libinput Middle Emulation Enabled",
+             "button_scroll": "libinput Scroll Method Enabled"}
+    SCROLL_BUTTON_PROP = "libinput Button Scrolling Button"
 
     def __init__(self, mouse, ids: list[str]):
         super().__init__(mouse)
@@ -444,6 +493,9 @@ class XinputPointer(Backend):
         caps = [c for c in POINTER_CAPS if self.PROPS[c.key] in props]
         if self.PROPS["middle_emulation"] in props:
             caps.append(Capability("middle_emulation", "Middle-click emulation (left+right)", "bool", "pointer"))
+        avail = [x.strip() for x in props.get("libinput Scroll Methods Available", "").split(",")]
+        if len(avail) == 3 and avail[2] == "1" and self.SCROLL_BUTTON_PROP in props:
+            caps.append(BUTTON_SCROLL_CAP)
         return caps
 
     def read(self):
@@ -457,6 +509,11 @@ class XinputPointer(Backend):
         for k in ("natural_scroll", "left_handed", "middle_emulation"):
             if self.PROPS[k] in p:
                 out[k] = p[self.PROPS[k]].strip() == "1"
+        flags = [x.strip() for x in p.get(self.PROPS["button_scroll"], "").split(",")]
+        if len(flags) == 3 and self.SCROLL_BUTTON_PROP in p:
+            xbtn = p[self.SCROLL_BUTTON_PROP].strip()
+            out["button_scroll"] = "off" if flags[2] != "1" else next(
+                (n for n, (_c, x) in SCROLL_BUTTONS.items() if str(x) == xbtn), "off")
         return out
 
     def apply(self, values, only_changed: bool = False):
@@ -474,6 +531,12 @@ class XinputPointer(Backend):
                     n = len(props.get(self.PROPS[k], "0, 0").split(","))   # 2 or 3 flags (adaptive, flat[, custom])
                     flags = ["1", "0"] if v == "adaptive" else ["0", "1"]
                     args = flags + ["0"] * (n - 2)
+                elif k == "button_scroll":
+                    if v != "off":
+                        r = _run(["xinput", "set-prop", dev, self.SCROLL_BUTTON_PROP, str(SCROLL_BUTTONS[v][1])])
+                        if r.returncode:
+                            raise BackendError(f"xinput: {r.stderr.strip()}")
+                    args = ["0", "0", "1" if v != "off" else "0"]
                 elif k == "speed":
                     args = [f"{v:.3f}"]
                 else:

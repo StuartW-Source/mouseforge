@@ -52,10 +52,16 @@ def _clean_buttons(buttons: dict | None) -> dict:
 
 
 def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | None = None,
-         pointer: dict | None = None, buttons: dict | None = None, buttons_shift: dict | None = None) -> Path:
-    """buttons_shift=None keeps whatever shift layer the profile already has."""
-    if buttons_shift is None:
-        buttons_shift = (load(device_id, name) or {}).get("buttons_shift", {})
+         pointer: dict | None = None, buttons: dict | None = None, buttons_shift: dict | None = None,
+         motion: dict | None = None) -> Path:
+    """buttons_shift=None / motion=None keep whatever the profile already has."""
+    from . import motion as _motion
+    if buttons_shift is None or motion is None:
+        old = load(device_id, name) or {}
+        if buttons_shift is None:
+            buttons_shift = old.get("buttons_shift", {})
+        if motion is None:
+            motion = old.get("motion", {})
     data = {
         "name": name,
         "device": device_id,
@@ -64,6 +70,7 @@ def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | N
         "pointer": pointer or {},
         "buttons": _clean_buttons(buttons),
         "buttons_shift": {k: v for k, v in _clean_buttons(buttons_shift).items() if v.get("type") != "layer"},
+        "motion": _motion.clean(motion),
     }
     p = profile_path(device_id, name)
     paths.write_json(p, data)
@@ -152,7 +159,8 @@ def import_profile(device_id: str, path, name: str | None = None, device_name: s
     final = unique_name(device_id, (name or data.get("name") or Path(path).stem).strip() or "Imported")
     save(device_id, final, device_name=device_name or data.get("device_name", ""),
          hardware=data.get("hardware") or {}, pointer=data.get("pointer") or {},
-         buttons=data.get("buttons") or {}, buttons_shift=data.get("buttons_shift") or {})
+         buttons=data.get("buttons") or {}, buttons_shift=data.get("buttons_shift") or {},
+         motion=data.get("motion") if isinstance(data.get("motion"), dict) else {})
     return final, notes
 
 
@@ -162,7 +170,8 @@ def duplicate(device_id: str, name: str, new_name: str | None = None) -> str:
         raise KeyError(f"no profile {name!r}")
     final = unique_name(device_id, new_name or f"{data['name']} copy")
     save(device_id, final, device_name=data.get("device_name", ""), hardware=data.get("hardware"),
-         pointer=data.get("pointer"), buttons=data.get("buttons"), buttons_shift=data.get("buttons_shift") or {})
+         pointer=data.get("pointer"), buttons=data.get("buttons"), buttons_shift=data.get("buttons_shift") or {},
+         motion=data.get("motion") or {})
     return final
 
 
