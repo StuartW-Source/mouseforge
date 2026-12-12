@@ -97,6 +97,9 @@ On top of that:
 - **Macros and rapid-fire:** sequences written as plain text, e.g. `ctrl+c, wait 50, click left,
   hold shift, a, release shift`. Each macro runs once per press, repeats while held (rapid-fire), or
   toggles on and off. Presets are included, and stopping a macro always releases any keys it holds.
+  Or **record** one: press Record, do the keys and clicks once, and press Esc. Timing is kept
+  (or dropped, or set to a fixed gap), shortcuts like Ctrl+C become one step, and the steps stay
+  editable. `mouseforge record --map back` does the same from a terminal.
 - **Shift layer:** set one button to "Shift layer (hold)" and every other button and wheel direction
   gets a second mapping while it's held (e.g. wheel = volume normally, track skip with shift).
 - **Mouse tester** (**Test mouse** in the app): measures the real polling rate from kernel timestamps and
@@ -227,6 +230,8 @@ mouseforge map forward layer                     # forward = shift button...
 mouseforge map wheel_up keys:next --shift        # ...so wheel up skips tracks while it's held
 mouseforge map left 'macro-repeat:click left, wait 40' --shift   # rapid-fire while shift is held
 mouseforge map middle "macro:ctrl+c, wait 80, ctrl+v"
+mouseforge record                       # do it once, press Esc: prints the macro
+mouseforge record --map back --mode repeat --timing 40   # record straight onto a button
 mouseforge map back default                      # undo a remap
 mouseforge map back "taphold:tap=keys:alt+left; hold=layer"   # tap = back, hold = shift layer
 mouseforge map forward gesture:kde                # hold + swipe: overview, desktop, switch desktops
@@ -328,7 +333,7 @@ mouseforge/
   autostart.py, paths.py, settings.py
   backends/             hardware: glorious_core2, openrazer, ratbag, rivalcfg, solaar (+ hidraw ioctls)
                         pointer: desktop.py (KDE, GNOME family, Hyprland, Sway, X11)
-  remap/                actions.py (action types, macro syntax), daemon.py (evdev → uinput service)
+  remap/                actions.py (action types, macro syntax), recorder.py (macro recorder), daemon.py (evdev → uinput service)
   gui/                  window, theme, sidebar, dialogs, tester, tray, battery
 data/                   systemd user unit, udev rule, desktop entry, AppStream metadata
 packaging/aur/          PKGBUILDs for mouseforge and mouseforge-git

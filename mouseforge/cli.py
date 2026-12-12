@@ -470,6 +470,71 @@ def cmd_osd(args):
     print("saved")
 
 
+def cmd_record(args):
+    """Record a macro from the keyboard and mouse, print it, and optionally map it to a button."""
+    import argparse as _ap
+    import termios
+    from .remap import recorder
+    try:
+        stop = actions.parse_shortcut(args.stop_key)
+    except ValueError as e:
+        sys.exit(f"error: --stop-key: {e}")
+    if len(stop) != 1:
+        sys.exit("error: --stop-key must be a single key")
+    timing = args.timing.strip().lower().removesuffix("ms")
+    if timing not in ("recorded", "none") and not timing.isdigit():
+        sys.exit("error: --timing is recorded, none, or a gap in ms (e.g. 50)")
+    if args.map:
+        m = _pick(args)   # fail before recording, not after
+    try:
+        rec = recorder.Recorder(stop_keys=stop)
+    except ImportError:
+        sys.exit("python-evdev isn't installed.")
+    if not rec.devices:
+        sys.exit("No keyboard or mouse could be read." +
+                 (" Add yourself to the input group and log in again." if rec.denied else ""))
+    stop_label = actions.format_keys(stop)
+    print(f"Recording keys{'' if args.no_mouse else ' and clicks'}… press {stop_label} to stop"
+          + (f" (or wait {args.seconds:g} s)" if args.seconds else "") + ".", flush=True)
+    tty = sys.stdin.isatty()
+    saved = None
+    if tty:   # don't echo what's typed, and don't let it run in the shell afterwards
+        saved = termios.tcgetattr(sys.stdin)
+        quiet = termios.tcgetattr(sys.stdin)
+        quiet[3] &= ~(termios.ECHO | termios.ICANON)
+        termios.tcsetattr(sys.stdin, termios.TCSANOW, quiet)
+    try:
+        rec.start()
+        rec.join(args.seconds or None)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        rec.stop()
+        rec.join(1)
+        if tty:
+            termios.tcflush(sys.stdin, termios.TCIFLUSH)
+            termios.tcsetattr(sys.stdin, termios.TCSANOW, saved)
+    cleaned = recorder.clean_events(rec.snapshot(), include_mouse=not args.no_mouse)
+    steps, truncated = recorder.events_to_steps(cleaned, delays=timing == "recorded",
+                                                fixed_ms=int(timing) if timing.isdigit() else 0)
+    if not steps:
+        print("Nothing was recorded.")
+        return 1
+    text = actions.format_macro(steps)
+    if truncated:
+        print(f"note: kept the first {actions.MAX_MACRO_STEPS} steps")
+    total = sum(st["ms"] for st in steps if st["op"] == "wait")
+    print(f"{len(steps)} step(s), {total} ms of waits:\n  {text}")
+    kind = {"once": "macro", "repeat": "macro-repeat", "toggle": "macro-toggle"}[args.mode]
+    if not args.map:
+        quoted = "'" + text.replace("'", "'\\''") + "'"
+        print(f"Map it with:  mouseforge map BUTTON {kind}:{quoted}")
+        return 0
+    ns = _ap.Namespace(**vars(args))
+    ns.button, ns.action, ns.shift, ns.title = args.map, f"{kind}:{text}", False, None
+    return cmd_map(ns)
+
+
 def cmd_debug(args):
     """Live polling rate vs the configured rate (`mouseforge debug hz`)."""
     import signal
@@ -627,6 +692,20 @@ def build_parser():
                                                     "ACTION 'default' = not remapped there, 'inherit' = drop the override")
     s.add_argument("--title", metavar="PATTERN", help="only in windows whose title matches (e.g. '*YouTube*')")
     s.set_defaults(fn=cmd_map)
+
+    s = sub.add_parser("record", help="record a macro by doing it: keys and clicks until Esc",
+                       description="Records every keyboard and mouse (nothing is blocked), prints the macro, "
+                                   "and with --map puts it on a button.")
+    s.add_argument("--map", metavar="BUTTON", help="map the recording to this button (back, forward, BTN_EXTRA…)")
+    s.add_argument("--mode", choices=["once", "repeat", "toggle"], default="once",
+                   help="with --map: run once per press (default), repeat while held, or toggle")
+    s.add_argument("--app", metavar="PATTERN", help="with --map: only in this app")
+    s.add_argument("--timing", default="recorded", metavar="recorded|none|MS",
+                   help="keep the recorded pauses (default), drop them, or use a fixed gap in ms")
+    s.add_argument("--no-mouse", action="store_true", help="record only the keyboard")
+    s.add_argument("--stop-key", default="esc", metavar="KEY", help="key that ends the recording (default esc)")
+    s.add_argument("--seconds", type=float, default=0, help="stop after this long")
+    s.set_defaults(fn=cmd_record)
 
     s = sub.add_parser("profile", help="manage profiles")
     s.add_argument("op", choices=["list", "save", "apply", "delete", "show", "rename", "duplicate", "export",

@@ -184,6 +184,11 @@ class ActionDialog(QDialog):
         self.macro.setFixedHeight(84)
         self.macro.textChanged.connect(self._check_macro)
         f.addRow("Steps", self.macro)
+        self.macro_record = QPushButton("● Record…")
+        self.macro_record.setToolTip("Do the keys and clicks once and MouseForge writes the steps")
+        self.macro_record.clicked.connect(self._record_macro)
+        rec_row = QHBoxLayout(); rec_row.addWidget(self.macro_record); rec_row.addStretch(1)
+        f.addRow("", rec_row)
         self.macro_info = QLabel()
         self.macro_info.setWordWrap(True)
         self.macro_info.setTextFormat(Qt.TextFormat.RichText)
@@ -349,6 +354,12 @@ class ActionDialog(QDialog):
             mode, text = data
             self._select(self.macro_mode, mode)
             self.macro.setPlainText(text)
+
+    def _record_macro(self):
+        from .macro_recorder import MacroRecordDialog
+        dlg = MacroRecordDialog(self)
+        if dlg.exec() and dlg.result_text():
+            self.macro.setPlainText(dlg.result_text())
 
     def _check_macro(self):
         text = self.macro.toPlainText().strip()
