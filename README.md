@@ -18,13 +18,16 @@ in the app) to see exactly what works on your machine.
 
 ## Screenshots
 
+<p align="center"><img src="docs/demo.gif" alt="A tour of MouseForge: performance, pointer, buttons, per-app overrides, automation and lighting" width="760"></p>
+
 | | |
 |---|---|
 | <img src="docs/screenshots/buttons.png" alt="Button remapping table" width="420"><br>**Buttons:** remap any button or wheel direction | <img src="docs/screenshots/automation.png" alt="Per-app profile rules" width="420"><br>**Automation:** switch profiles per app or window title |
 | <img src="docs/screenshots/pointer.png" alt="Pointer speed, acceleration and scrolling" width="420"><br>**Pointer:** sensitivity, acceleration and scrolling | <img src="docs/screenshots/lighting.png" alt="Razer lighting controls" width="420"><br>**Lighting:** per-zone effects, colours and brightness (Razer via OpenRazer) |
 | <img src="docs/screenshots/buttons-shift.png" alt="Shift layer mappings" width="420"><br>**Shift layer:** a second set of mappings while a button is held | <img src="docs/screenshots/remap-dialog.png" alt="Macro editor set up for rapid-fire" width="420"><br>**Macros:** sequences, rapid-fire and toggles |
 | <img src="docs/screenshots/tester.png" alt="Mouse tester measuring 4000 Hz" width="420"><br>**Mouse tester:** the real polling rate, DPI accuracy… | <img src="docs/screenshots/tester-clicks.png" alt="Click test flagging a double click" width="420"><br>**…and worn switches that double-click** |
-| <img src="docs/screenshots/setup-check.png" alt="Setup check listing what works" width="420"><br>**Setup check:** what works, and how to fix what doesn't | |
+| <img src="docs/screenshots/buttons-app.png" alt="Per-app button overrides for Firefox" width="420"><br>**In an app:** a few buttons do something else in one app | <img src="docs/screenshots/gesture-dialog.png" alt="Gesture editor with desktop shortcuts" width="420"><br>**Gestures:** hold a button and swipe |
+| <img src="docs/screenshots/taphold-dialog.png" alt="Tap and hold actions on one button" width="420"><br>**Tap vs hold:** two actions on one button | <img src="docs/screenshots/setup-check.png" alt="Setup check listing what works" width="420"><br>**Setup check:** what works, and how to fix what doesn't |
 
 ## What works with which mouse
 

@@ -6,7 +6,8 @@ import html
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                             QPlainTextEdit, QPushButton, QSpinBox, QStackedWidget, QVBoxLayout, QWidget)
+                             QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout,
+                             QWidget)
 
 from ..remap import actions
 
@@ -254,9 +255,20 @@ class ActionDialog(QDialog):
         bb.rejected.connect(self.reject)
         v.addWidget(bb)
 
-        self.type.currentIndexChanged.connect(lambda: self.stack.setCurrentIndex(self.pages[self.type.currentData()]))
+        self.type.currentIndexChanged.connect(lambda: self._show_page(self.type.currentData()))
         self._load(action)
+        self._show_page(self.type.currentData())
         self.result_action = None
+
+    def _show_page(self, key):
+        """Size the dialog to the chosen page, not the tallest one."""
+        idx = self.pages.get(key, 0)
+        for i in range(self.stack.count()):
+            self.stack.widget(i).setSizePolicy(QSizePolicy.Policy.Preferred if i == idx else QSizePolicy.Policy.Ignored,
+                                               QSizePolicy.Policy.Preferred if i == idx else QSizePolicy.Policy.Ignored)
+        self.stack.setCurrentIndex(idx)
+        self.stack.adjustSize()
+        self.adjustSize()
 
     def _select(self, combo, value):
         i = combo.findData(value)

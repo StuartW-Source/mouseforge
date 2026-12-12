@@ -49,7 +49,12 @@ def write_demo_config():
            "scroll_factor": 1.0, "middle_emulation": False}
     gaming_buttons = {
         "BTN_SIDE": {"type": "sniper", "factor": 0.3},
-        "BTN_EXTRA": {"type": "layer"},
+        "BTN_EXTRA": {"type": "taphold", "tap": {"type": "keys", "keys": ["KEY_LEFTALT", "KEY_RIGHT"]},
+                      "hold": {"type": "layer"}},
+        "BTN_MIDDLE": {"type": "gesture", "up": {"type": "keys", "keys": ["KEY_LEFTMETA", "KEY_W"]},
+                       "down": {"type": "keys", "keys": ["KEY_LEFTMETA", "KEY_D"]},
+                       "left": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_LEFTMETA", "KEY_LEFT"]},
+                       "right": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_LEFTMETA", "KEY_RIGHT"]}},
         "WHEEL_LEFT": {"type": "keys", "keys": ["KEY_VOLUMEDOWN"]},
         "WHEEL_RIGHT": {"type": "keys", "keys": ["KEY_VOLUMEUP"]},
     }
@@ -67,7 +72,11 @@ def write_demo_config():
                   buttons={"BTN_SIDE": {"type": "keys", "keys": ["KEY_LEFTALT", "KEY_LEFT"]},
                            "BTN_EXTRA": {"type": "keys", "keys": ["KEY_LEFTALT", "KEY_RIGHT"]}})
     profiles.save(GLORIOUS_ID, "Gaming", device_name="Glorious Model D 2 PRO", hardware=hw, pointer=ptr,
-                  buttons=gaming_buttons, buttons_shift=gaming_shift)
+                  buttons=gaming_buttons, buttons_shift=gaming_shift,
+                  app_buttons=[{"pattern": "firefox", "field": "class", "buttons": {
+                      "BTN_SIDE": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_W"]},
+                      "WHEEL_LEFT": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_LEFTSHIFT", "KEY_TAB"]},
+                      "WHEEL_RIGHT": {"type": "keys", "keys": ["KEY_LEFTCTRL", "KEY_TAB"]}}}])
     profiles.save(GLORIOUS_ID, "Precision", device_name="Glorious Model D 2 PRO",
                   hardware=dict(hw, active_stage=1), pointer=dict(ptr, speed=-0.3))
     profiles.set_active(GLORIOUS_ID, "Gaming")
@@ -170,6 +179,46 @@ def kde_palette(scheme: str) -> QPalette | None:
     return p
 
 
+def gaming_action(button):
+    from mouseforge import profiles
+    return profiles.load(GLORIOUS_ID, "Gaming")["buttons"][button]
+
+
+def make_gif(app, w):
+    """docs/demo.gif: a short tour of the pages and the new button features."""
+    frames_dir = TMP / "frames"
+    frames_dir.mkdir()
+    frames = []
+
+    def frame(hold_s):
+        pump(app, 0.3)
+        p = frames_dir / f"{len(frames):03d}.png"
+        w.grab().save(str(p))
+        frames.append((p, hold_s))
+
+    w.device_combo.setCurrentIndex(0)
+    pump(app)
+    tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]
+    for tab in ("Performance", "Pointer"):
+        w.tabs.setCurrentIndex(tabs.index(tab)); frame(2.0)
+    w.tabs.setCurrentIndex(tabs.index("Buttons")); w._set_layer_view(False); frame(2.2)
+    w._set_layer_view(True); frame(1.8)
+    w._set_app_view(0); frame(2.2)
+    w._set_layer_view(False)
+    w.tabs.setCurrentIndex(tabs.index("Automation")); frame(2.0)
+    w.device_combo.setCurrentIndex(1); pump(app)
+    tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]
+    w.tabs.setCurrentIndex(tabs.index("Lighting")); frame(2.0)
+    w.device_combo.setCurrentIndex(0); pump(app)
+    concat = frames_dir / "list.txt"
+    concat.write_text("".join(f"file '{p}'\nduration {d}\n" for p, d in frames) + f"file '{frames[-1][0]}'\n")
+    out = ROOT / "docs" / "demo.gif"
+    vf = "scale=760:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=none"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
+                    "-vf", vf, "-loop", "0", str(out)], check=True)
+    print("wrote", out, f"({out.stat().st_size // 1024} KiB)")
+
+
 def pump(app, seconds=0.4):
     end = time.time() + seconds
     while time.time() < end:
@@ -229,6 +278,10 @@ def main():
         pump(app)
         w.grab().save(str(OUT / "buttons-shift.png"))
         print("wrote", OUT / "buttons-shift.png")
+        w._set_app_view(0)
+        pump(app)
+        w.grab().save(str(OUT / "buttons-app.png"))
+        print("wrote", OUT / "buttons-app.png")
         shoot("BreezeLight", "Automation", "automation")
         shoot("BreezeLight", "Pointer", "pointer")
         w = shoot("BreezeLight", "Lighting", "lighting", device=1)
@@ -239,12 +292,27 @@ def main():
                            {"type": "macro", "mode": "repeat", "steps": [{"op": "tap", "keys": ["BTN_LEFT"]},
                                                                          {"op": "wait", "ms": 40}]},
                            ["Desktop", "Gaming", "Precision"], 5, in_layer=True)
-        dlg.resize(560, 330)
+        dlg.adjustSize()
+        dlg.resize(max(dlg.width(), 560), dlg.height())
         dlg.show()
         pump(app)
         dlg.grab().save(str(OUT / "remap-dialog.png"))
         print("wrote", OUT / "remap-dialog.png")
         dlg.close()
+        for name, label, action in (
+                ("gesture-dialog", "Middle (wheel click)", gaming_action("BTN_MIDDLE")),
+                ("taphold-dialog", "Side button (forward)", gaming_action("BTN_EXTRA"))):
+            dlg = ActionDialog(w, label, action, ["Desktop", "Gaming", "Precision"], 5)
+            dlg.show()
+            dlg.adjustSize()
+            dlg.resize(max(dlg.width(), 560), dlg.height())
+            pump(app)
+            dlg.grab().save(str(OUT / f"{name}.png"))
+            print("wrote", OUT / f"{name}.png")
+            dlg.close()
+
+        if "--gif" in sys.argv:
+            make_gif(app, w)
 
         # mouse tester, fed a simulated 4 kHz mouse and a few clicks
         from mouseforge.gui import tester as T

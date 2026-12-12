@@ -35,6 +35,17 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.0" date="2026-12-12">
+      <description>
+        <p>New button features and an on-screen display:</p>
+        <ul>
+          <li>On-screen display for DPI, profile, sniper and shift-layer changes, including the mouse's own DPI button</li>
+          <li>Per-app button overrides: a few buttons do something else in one app without switching profile</li>
+          <li>Gestures: hold a button and swipe to trigger actions</li>
+          <li>Tap vs hold: two actions on one button</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-12">
       <description>
         <p>Works with more mice and desktops:</p>
