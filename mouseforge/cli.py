@@ -598,6 +598,56 @@ def cmd_osd(args):
     print("saved")
 
 
+def cmd_clicks(args):
+    """Switch health: saved click tests (default), or run one in the terminal."""
+    from . import switch_health
+    m = _pick(args)
+    if args.op == "test":
+        import select
+        import threading
+        from .hzmeter import HzMonitor
+        meter, lock = switch_health.ClickMeter(args.ms), threading.Lock()
+
+        def on_key(code, value, ts):
+            if devices.is_mouse_button(code):
+                with lock:
+                    meter.key(code, value, ts)
+        mon = HzMonitor(m, on_key=on_key)
+        if not mon.start():
+            sys.exit("error: can't read the mouse: " + ("; ".join(mon.errors) or "no input nodes"))
+        print(f"Click each button normally, {switch_health.MIN_CLICKS}+ times (left and right especially). "
+              f"Press Enter when done{f' or wait {args.seconds:g} s' if args.seconds else ''}.")
+        try:
+            select.select([sys.stdin], [], [], args.seconds or None)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            mon.stop()
+        with lock:
+            stats = {k: dict(v) for k, v in meter.stats.items()}
+        for code, st in sorted(stats.items()):
+            print(f"  {devices.code_label(devices.code_name(code)):<14} {st['clicks']:>4} clicks, "
+                  f"{st['chatter']} suspicious")
+        if switch_health.record(m.id, stats, args.ms) is None:
+            print(f"not saved: no button was clicked {switch_health.MIN_CLICKS} times")
+            return 1
+        print("saved")
+    hist = switch_health.load(m.id)
+    if not hist:
+        print(f"{m.name}: no click tests saved yet. Run `mouseforge clicks test` or Test mouse → Click test.")
+        return 0
+    print(f"{m.name}: {len(hist)} click test(s)")
+    for h in hist[-args.last:]:
+        parts = [f"{devices.code_label(n)} {ch}/{c}" for n, (c, ch, _g) in sorted(h["b"].items())]
+        print(f"  {switch_health.when(h['t'])}  " + ", ".join(parts) + "  (suspicious/clicks)")
+    warn = switch_health.warnings(m.id)
+    for w in warn:
+        print("warning: " + w)
+    if not warn:
+        print("switches healthy in the latest test")
+    return 2 if warn else 0
+
+
 def cmd_hand(args):
     """Left/right-handed: status | left | right | toggle (applies now and saves it in the active profile)."""
     from . import handedness, osd
@@ -901,6 +951,14 @@ def build_parser():
                    help="two buttons (back, forward, middle, BTN_TASK…) and, for add, an ACTION as in `map`")
     s.add_argument("--ms", type=int, metavar="N", help="how long to wait for the second button (20-250, default 60)")
     s.set_defaults(fn=cmd_chord)
+
+    s = sub.add_parser("clicks", help="switch health: saved click tests and double-click warnings; "
+                                      "`clicks test` runs one in the terminal")
+    s.add_argument("op", nargs="?", default="history", choices=["history", "test"])
+    s.add_argument("--ms", type=int, default=60, help="a press sooner than this after a release is suspicious")
+    s.add_argument("--seconds", type=float, default=0, help="`test`: stop after this long instead of on Enter")
+    s.add_argument("--last", type=int, default=10, help="how many tests to list (default 10)")
+    s.set_defaults(fn=cmd_clicks)
 
     s = sub.add_parser("hand", help="left/right-handed: `hand left`, `hand right`, `hand toggle` (good for a "
                                     "hotkey, with --notify), `hand status`")

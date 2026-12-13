@@ -112,12 +112,16 @@ On top of that:
   **Profile library** has ready-made setups (browser tabs, media control, FPS, KDE gestures, copy and
   paste); it updates from GitHub and works offline. Want yours in it? Open a pull request adding it to
   `mouseforge/library/`.
+- **Switch health:** every click test (Test mouse → Click test, or `mouseforge clicks test`) is kept, and
+  the **Switch health** tab, Setup check and `mouseforge clicks` warn when a switch that used to be fine
+  starts to double-click, before it gets annoying.
 - **Accessibility** (Pointer page, any desktop): **click lock** (hold the left button a moment and it stays
   held, so you can drag without holding; click again to let go), **dwell click** (clicks by itself when
   the pointer stops), and a **toggle precision mode** (set a button to Sniper with Toggle, or
   `mouseforge map BTN_SIDE precision:30`). Done by the remap service, so they work on every desktop.
 - **Left/right-handed in one click:** a **Left-handed** toggle per mouse in the tray menu, or
   `mouseforge set click_lock=1000 dwell=800          # accessibility: click lock and dwell click (0 = off)
+mouseforge clicks test                           # click test in the terminal, saved to the switch-health history
 mouseforge hand toggle --notify` for a hotkey. It swaps the buttons right away, shows the on-screen
   display, and is saved in the active profile so it survives a reboot and works with remapped buttons.
 - **Sensitivity calculator** (**Sensitivity calc** in the sidebar, or `mouseforge sens`): eDPI and cm per
@@ -368,6 +372,7 @@ mouseforge/
   library/              ready-made profiles (index.json lists them)
   sens.py               eDPI, cm/360 and sensitivity conversion between games
   handedness.py         the left/right-handed toggle
+  switch_health.py      click-test history and double-click warnings
   battery_history.py    battery samples (recorded every 5 min by the service) and the time-left estimate
   osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check

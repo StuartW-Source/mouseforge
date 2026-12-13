@@ -28,7 +28,7 @@ jobs:
         run: |
           cd tests
           failed=""
-          for t in test_desktops test_rivalcfg test_receivers test_solaar test_osd test_appbuttons test_battery_history test_recorder test_steam test_chords test_sharing test_sens test_hand test_access test_openrazer test_gui test_edges test_groups; do
+          for t in test_desktops test_rivalcfg test_receivers test_solaar test_osd test_appbuttons test_battery_history test_recorder test_steam test_chords test_sharing test_sens test_hand test_access test_switch_health test_openrazer test_gui test_edges test_groups; do
             echo "::group::$t"
             dbus-run-session -- python -u "$t.py" || failed="$failed $t"
             echo "::endgroup::"

@@ -137,7 +137,22 @@ def mouse_checks(mouse, ctx) -> list[Check]:
         out.append(Check(INFO, f"Button remapping: unavailable while {who.split(' (')[0]} holds the mouse"))
     else:
         out.append(Check(OK, f"Button remapping: {len(mouse.buttons)} inputs"))
+    out += switch_checks(mouse)
     return out
+
+
+def switch_checks(mouse) -> list[Check]:
+    """From saved click tests: nothing until there's one, then healthy or a warning per button."""
+    from . import switch_health
+    hist = switch_health.load(mouse.id)
+    if not hist:
+        return []
+    warn = switch_health.warnings(mouse.id)
+    if not warn:
+        last = max(h["t"] for h in hist)
+        return [Check(OK, f"Switches healthy in the last click test ({switch_health.when(last)})")]
+    return [Check(WARN, "Switch double-clicking: " + w.split(":", 1)[0], w.split(":", 1)[1].strip(),
+                  "Test again with Test mouse → Click test to follow it.") for w in warn]
 
 
 def run_all():
