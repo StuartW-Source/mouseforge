@@ -11,6 +11,8 @@ Rules live in ~/.config/mouseforge/app_rules.json, per mouse model:
                                           # active before a rule kicked in, "__keep__" = leave as is,
                                           # or a profile name
         "notify": true,                   # desktop notification on automatic switches
+        "on_connect": "Desktop",          # profile to load when the mouse is plugged in (or at login);
+                                          # null = keep whatever it had (works even with "enabled" false)
         "rules": [
             {"field": "class", "pattern": "steam_app_*", "profile": "Gaming"},
             {"field": "title", "pattern": "*Blender*",   "profile": "Precision"},
@@ -85,15 +87,17 @@ report(workspace.activeWindow);
 LAST_ERROR = ""
 KEEP = "__keep__"   # "default" value meaning: leave the profile alone when no rule matches
 
-# Focus changes to these never trigger a switch: our own window (you'd be editing settings) and
-# short-lived system popups (password prompts, file pickers, KRunner, logout screen).
+# Focus changes to these never trigger a switch: short-lived system popups (password prompts, file
+# pickers, KRunner, logout screen). MouseForge's own window is an ordinary window: tabbing to it from a
+# game leaves the game's profile like tabbing anywhere else does (it's only kept out of rule suggestions).
 # The desktop/panel (plasmashell) and "no window" are NOT ignored: they count as "no rule matches".
 IGNORED_CLASSES = {
-    "mouseforge", "krunner", "org.kde.krunner",
+    "krunner", "org.kde.krunner",
     "org.kde.polkit-kde-authentication-agent-1", "polkit-kde-authentication-agent-1", "xdg-desktop-portal-kde",
     "org.freedesktop.impl.portal.desktop.kde", "ksmserver-logout-greeter", "ksplashqml",
 }
 DESKTOP_CLASSES = {"", "plasmashell", "org.kde.plasmashell"}
+SELF_CLASSES = {"mouseforge"}   # not suggested as an app to make rules for
 
 RECENT_MAX = 30
 
@@ -101,7 +105,7 @@ RECENT_MAX = 30
 # -- rules -----------------------------------------------------------------------
 
 def default_config() -> dict:
-    return {"enabled": False, "default": None, "notify": True, "rules": []}
+    return {"enabled": False, "default": None, "notify": True, "on_connect": None, "rules": []}
 
 
 def load_all() -> dict:
@@ -155,7 +159,8 @@ def matching_profile(cfg: dict, window_class: str, resource_name: str, title: st
 # -- recently focused windows (suggestions for the rule editor) -------------------
 
 def record_recent(window_class: str, resource_name: str, title: str, appid: str = "") -> None:
-    if is_ignored(window_class, resource_name) or (window_class or resource_name).lower() in DESKTOP_CLASSES:
+    key = (window_class or resource_name).lower()
+    if is_ignored(window_class, resource_name) or key in DESKTOP_CLASSES or key in SELF_CLASSES:
         return
     recent = paths.read_json(RECENT_FILE, []) or []
     if recent and recent[0].get("class") == window_class and recent[0].get("title") == title:

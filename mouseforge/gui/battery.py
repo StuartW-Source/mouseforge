@@ -134,7 +134,7 @@ class BatteryMonitor(QObject):
         results, self._results = self._results, []
         now = time.time()
         for m, b in results:
-            self.names[m.group] = m.name
+            self.names[m.group] = m.label
             if b is None:
                 self.levels.pop(m.group, None)
                 continue
@@ -165,9 +165,9 @@ class BatteryMonitor(QObject):
             self._warned[m.group] = level
             if self.cfg.get("notify", True):
                 if level == 2:
-                    self.alert.emit(f"{m.name}: battery critical ({pct}%)", "Plug in the charging cable soon.", True)
+                    self.alert.emit(f"{m.label}: battery critical ({pct}%)", "Plug in the charging cable soon.", True)
                 else:
-                    self.alert.emit(f"{m.name}: battery low ({pct}%)", "Time to charge your mouse.", False)
+                    self.alert.emit(f"{m.label}: battery low ({pct}%)", "Time to charge your mouse.", False)
 
     def primary(self) -> dict | None:
         """Lowest battery among connected mice (what the tray icon shows)."""

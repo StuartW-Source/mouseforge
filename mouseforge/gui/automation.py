@@ -64,6 +64,16 @@ class AutomationTab(QWidget):
         f.addRow(self.notify)
         v.addWidget(top)
 
+        conn = QGroupBox("When this mouse is connected")
+        f = QFormLayout(conn)
+        self.on_connect = QComboBox()
+        self.on_connect.setToolTip("Load this profile whenever the mouse is plugged in, and when you log in. "
+                                   "Works even with automatic switching off; a rule for the focused app still "
+                                   "wins.")
+        self.on_connect.activated.connect(self._save)
+        f.addRow("Load profile", self.on_connect)
+        v.addWidget(conn)
+
         box = QGroupBox("Rules (first match wins)")
         bl = QVBoxLayout(box)
         self.table = QTableWidget(0, 4)
@@ -124,6 +134,14 @@ class AutomationTab(QWidget):
             self.default.addItem(n, n)
         i = self.default.findData(self.cfg.get("default"))
         self.default.setCurrentIndex(max(0, i))
+        self.on_connect.clear()
+        self.on_connect.addItem("Keep the profile it had", None)
+        for n in self.names:
+            self.on_connect.addItem(n, n)
+        want = self.cfg.get("on_connect")
+        i = next((k for k in range(self.on_connect.count())
+                  if (self.on_connect.itemData(k) or "").lower() == (want or "").lower()), 0)
+        self.on_connect.setCurrentIndex(i)
         self.table.setRowCount(0)
         for r in self.cfg.get("rules", []):
             self._add_rule(r)
@@ -262,7 +280,7 @@ class AutomationTab(QWidget):
             else:
                 rules.append({"field": field, "pattern": w.text().strip(), "profile": prof})
         return {"enabled": self.enabled.isChecked(), "default": self.default.currentData(),
-                "notify": self.notify.isChecked(), "rules": rules}
+                "notify": self.notify.isChecked(), "on_connect": self.on_connect.currentData(), "rules": rules}
 
     def _save(self, *_):
         if self._loading:

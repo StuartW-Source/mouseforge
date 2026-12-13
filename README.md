@@ -112,6 +112,10 @@ On top of that:
   **Profile library** has ready-made setups (browser tabs, media control, FPS, KDE gestures, copy and
   paste); it updates from GitHub and works offline. Want yours in it? Open a pull request adding it to
   `mouseforge/library/`.
+- **Nicknames:** call a mouse "Desk mouse" instead of its long device name (pencil next to the name in
+  the sidebar, or `mouseforge nickname Desk mouse`). Shown in the app, tray and pop-ups.
+- **Profile on connect:** pick a profile to load whenever a mouse is plugged in (and at login), on the
+  Automation page or with `mouseforge rules connect Desktop`. A rule for the focused app still wins.
 - **Switch health:** every click test (Test mouse → Click test, or `mouseforge clicks test`) is kept, and
   the **Switch health** tab, Setup check and `mouseforge clicks` warn when a switch that used to be fine
   starts to double-click, before it gets annoying.
@@ -373,6 +377,7 @@ mouseforge/
   sens.py               eDPI, cm/360 and sensitivity conversion between games
   handedness.py         the left/right-handed toggle
   switch_health.py      click-test history and double-click warnings
+  nicknames.py          short names for mice
   battery_history.py    battery samples (recorded every 5 min by the service) and the time-left estimate
   osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check

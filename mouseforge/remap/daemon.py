@@ -444,23 +444,23 @@ class Session:
         if t == "layer":
             self.layer = self.layer + 1 if value else max(0, self.layer - 1)
             if value and self.layer == 1:
-                self.worker(lambda: osd.show("layer", "Shift layer", self.mouse.name))
+                self.worker(lambda: osd.show("layer", "Shift layer", self.mouse.label))
         elif t == "sniper" and action.get("toggle"):
             if value:   # press: flip precision mode; the release does nothing
                 key = src + ":toggle"
                 if self.snipers.pop(key, None) is not None:
                     if not self.snipers:
                         self.sniper_acc = {REL_X: 0.0, REL_Y: 0.0}
-                    self.worker(lambda: osd.show("sniper", "Precision off", self.mouse.name))
+                    self.worker(lambda: osd.show("sniper", "Precision off", self.mouse.label))
                 else:
                     self.snipers[key] = max(0.05, min(0.95, float(action.get("factor", 0.3))))
                     pct = round(self.snipers[key] * 100)
-                    self.worker(lambda: osd.show("sniper", f"Precision on ({pct}%)", self.mouse.name))
+                    self.worker(lambda: osd.show("sniper", f"Precision on ({pct}%)", self.mouse.label))
         elif t == "sniper":
             if value:
                 self.snipers[src] = max(0.05, min(0.95, float(action.get("factor", 0.3))))
                 pct = round(self.snipers[src] * 100)
-                self.worker(lambda: osd.show("sniper", f"Sniper {pct}%", self.mouse.name))
+                self.worker(lambda: osd.show("sniper", f"Sniper {pct}%", self.mouse.label))
             else:
                 self.snipers.pop(src, None)
                 if not self.snipers:
@@ -577,7 +577,7 @@ class Session:
             if v == 0:   # the click that ends the lock: let go on release
                 self.locked = False
                 self.lock_down_at = None
-                self.worker(lambda: osd.show("access", "Click lock off", self.mouse.name))
+                self.worker(lambda: osd.show("access", "Click lock off", self.mouse.label))
                 return True
             return False   # press while locked: the button is already down
         if v == 1:
@@ -587,7 +587,7 @@ class Session:
         self.lock_down_at = None
         if self.click_lock and held >= self.click_lock:
             self.locked = True     # keep holding: swallow this release
-            self.worker(lambda: osd.show("access", "Click lock on", self.mouse.name))
+            self.worker(lambda: osd.show("access", "Click lock on", self.mouse.label))
             return False
         return True
 
@@ -757,7 +757,7 @@ def _switch_profile(mouse, target: str):
     try:
         ctx = context_for(mouse)
         profiles.apply(ctx, name)
-        osd.show("profile", f"Profile: {name}", mouse.name)
+        osd.show("profile", f"Profile: {name}", mouse.label)
         log.info("switched %s to profile %s", mouse.name, name)
     except Exception as e:
         log.error("profile switch failed: %s", e)
@@ -900,7 +900,7 @@ class AutoSwitcher(threading.Thread):
                     t = time.monotonic()
                     profiles.apply(context_for(mouse), name, only_changed=True)
                     if notify:
-                        osd.show("profile", f"Profile: {name}", mouse.name)
+                        osd.show("profile", f"Profile: {name}", mouse.label)
                     log.info("auto-switched %s to '%s' (%.0f ms)", mouse.name, name, (time.monotonic() - t) * 1000)
                 except Exception as e:
                     log.error("auto-switch to '%s' failed: %s", name, e)
@@ -927,6 +927,7 @@ class Daemon:
         self.config_due = self.devices_due = None
         self.next_focus_check = 0.0
         self.mice: list = []                        # last detect() result (refreshed on hotplug)
+        self.seen_groups: set[str] | None = None    # mice present at the last scan (None = none yet)
         self.hw_events: dict[int, tuple] = {}       # hidraw fd -> (path, mouse, handler): changes made on the mouse
         self._busy_logged: dict[str, str] = {}      # group -> grabber already reported (avoid log spam)
         self.running = True
@@ -1079,6 +1080,7 @@ class Daemon:
         if rescan or not self.mice:
             self.mice = devices.detect()
             self._sync_hw_events()
+            self._connected_profiles()
         desired = self._desired()
         for group in list(self.sessions):
             s = self.sessions[group]
@@ -1157,6 +1159,33 @@ class Daemon:
 
     def wants_focus(self) -> bool:
         return any(s.profile.get("app_buttons") for s in self.sessions.values())
+
+    def _connected_profiles(self):
+        """Mice that just appeared (plugged in, or present when the service starts at login) load the
+        profile chosen for "when this mouse is connected". Per-app rules still apply on top."""
+        now_groups = {m.group for m in self.mice}
+        new = now_groups - (self.seen_groups or set())
+        self.seen_groups = now_groups
+        for m in self.mice:
+            if m.group not in new:
+                continue
+            name = autoswitch.load(m.id).get("on_connect")
+            if not name:
+                continue
+            names = {n.lower(): n for n in profiles.list_profiles(m.id)}
+            if name.lower() not in names:
+                log.warning("%s connected: profile '%s' doesn't exist", m.name, name)
+                continue
+            g = m.group
+            self.restore_to.pop(g, None)       # a fresh start: leaving a game goes back to this one
+            self.rule_profile.pop(g, None)
+            self.last_eval.pop(g, None)
+            if self.switcher.intended(m).lower() != name.lower():
+                log.info("%s connected -> profile '%s'", m.name, names[name.lower()])
+                self.switcher.request(m, names[name.lower()], bool(autoswitch.load(m.id).get("notify", True)))
+            with self.focus_lock:              # then let the focused app's rule (if any) win
+                if self.focus is not None:
+                    self.focus_at = time.monotonic() - FOCUS_SETTLE
 
     def _sync_hw_events(self):
         """Listen for changes made on the mouse itself (DPI button), so they get the on-screen display too."""

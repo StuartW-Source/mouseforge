@@ -213,6 +213,15 @@ class Mouse:
         return f"{self.vendor:04x}:{self.product:04x}"
 
     @property
+    def label(self) -> str:
+        """What to call it on screen: its nickname if it has one, else its name."""
+        from . import nicknames
+        try:
+            return nicknames.get(self.id) or self.name
+        except Exception:   # unreadable config: never break a caller over a display name
+            return self.name
+
+    @property
     def bus_name(self) -> str:
         return BUS_NAMES.get(self.bus, f"bus {self.bus:#x}")
 
@@ -327,7 +336,7 @@ def detect(include_keyboards: bool = False) -> list[Mouse]:
 
 
 def find(selector: str | None, mice: list[Mouse] | None = None) -> Mouse | None:
-    """Pick a mouse by index, vid:pid, or a name substring. None -> the first one."""
+    """Pick a mouse by index, vid:pid, its nickname, or part of its name. None -> the first one."""
     mice = detect() if mice is None else mice
     if not mice:
         return None
@@ -340,6 +349,9 @@ def find(selector: str | None, mice: list[Mouse] | None = None) -> Mouse | None:
         if m.id == sel:
             return m
     for m in mice:
-        if sel in m.name.lower():
+        if sel == m.label.lower():
+            return m
+    for m in mice:
+        if sel in m.name.lower() or sel in m.label.lower():
             return m
     return None

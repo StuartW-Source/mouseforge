@@ -14,7 +14,7 @@ from mouseforge.backends.base import Capability  # noqa: E402
 
 
 class Mouse:
-    id, name, group = "1234-5678", "Test mouse", "g1"
+    id, name, group, label = "1234-5678", "Test mouse", "g1", "Test mouse"
 
 
 class Pointer:

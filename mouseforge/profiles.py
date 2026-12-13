@@ -120,6 +120,9 @@ def rename(device_id: str, old: str, new: str) -> None:
     if (cfg.get("default") or "").lower() == old.lower():
         cfg["default"] = new
         changed = True
+    if (cfg.get("on_connect") or "").lower() == old.lower():
+        cfg["on_connect"] = new
+        changed = True
     if changed:
         autoswitch.save(device_id, cfg)
 
@@ -240,7 +243,7 @@ def apply(ctx, name: str, notify: bool = False, only_changed: bool = False) -> l
         log.append(f"  {len(data['buttons'])} button mapping(s) handed to the remap daemon")
     if notify:
         from . import osd
-        osd.show("profile", f"Profile: {data['name']}", ctx.mouse.name)
+        osd.show("profile", f"Profile: {data['name']}", ctx.mouse.label)
     return log
 
 

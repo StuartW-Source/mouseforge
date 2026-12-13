@@ -45,7 +45,8 @@ def cmd_list(args):
         ctx = context_for(m)
         hw = ctx.hardware.name if ctx.hardware else "none"
         active = profiles.get_active(m.id) or "-"
-        print(f"[{i}] {m.name}\n    id {m.id}  bus {m.bus_name}  hardware: {hw}  "
+        real = f"  ({m.name})" if m.label != m.name else ""
+        print(f"[{i}] {m.label}{real}\n    id {m.id}  bus {m.bus_name}  hardware: {hw}  "
               f"pointer: {ctx.pointer.name if ctx.pointer else 'none'}  profile: {active}")
     return 0
 
@@ -490,6 +491,8 @@ def cmd_rules(args):
         d = cfg.get("default")
         print("  when no rule matches: " + ("go back to the previous profile" if not d else
                                            "keep the current profile" if d == autoswitch.KEEP else f"use '{d}'"))
+        oc = cfg.get("on_connect")
+        print("  when connected: " + (f"load '{oc}'" if oc else "keep the profile it had"))
         from . import steam
         for i, r in enumerate(cfg.get("rules", []), 1):
             if r.get("field") == "steam":
@@ -547,6 +550,15 @@ def cmd_rules(args):
             cfg["default"] = val
         else:
             sys.exit("default must be 'previous', 'keep' or a profile name")
+    elif op == "connect":
+        val = (args.pattern or "").strip()
+        names = {n.lower(): n for n in profiles.list_profiles(m.id)}
+        if val.lower() in ("", "keep", "none", "off"):
+            cfg["on_connect"] = None
+        elif val.lower() in names:
+            cfg["on_connect"] = names[val.lower()]
+        else:
+            sys.exit("usage: mouseforge rules connect PROFILE|keep   (profile loaded when the mouse is plugged in)")
     autoswitch.save(m.id, cfg)
     print("saved; the MouseForge service picks this up within a few seconds")
     return 0
@@ -648,6 +660,21 @@ def cmd_clicks(args):
     return 2 if warn else 0
 
 
+def cmd_nickname(args):
+    """Show, set or clear a mouse's nickname."""
+    from . import nicknames
+    m = _pick(args)
+    if args.clear:
+        nicknames.set_nickname(m.id, "")
+        print(f"{m.name}: nickname cleared")
+    elif args.name:
+        print(f"{m.name}: now called '{nicknames.set_nickname(m.id, ' '.join(args.name))}'")
+    else:
+        nick = nicknames.get(m.id)
+        print(f"{m.name}: {repr(nick) if nick else 'no nickname'}")
+    return 0
+
+
 def cmd_hand(args):
     """Left/right-handed: status | left | right | toggle (applies now and saves it in the active profile)."""
     from . import handedness, osd
@@ -670,7 +697,7 @@ def cmd_hand(args):
         sys.exit(f"error: {e}")
     print(f"{m.name}: {handedness.label(want).lower()}")
     if args.notify:
-        osd.show("handed", handedness.label(want), m.name)
+        osd.show("handed", handedness.label(want), m.label)
     return 0
 
 
@@ -952,6 +979,12 @@ def build_parser():
     s.add_argument("--ms", type=int, metavar="N", help="how long to wait for the second button (20-250, default 60)")
     s.set_defaults(fn=cmd_chord)
 
+    s = sub.add_parser("nickname", help="give a mouse a short name shown in the app, tray and pop-ups "
+                                        "(`nickname Desk mouse`, `nickname --clear`)")
+    s.add_argument("name", nargs="*", help="the new nickname")
+    s.add_argument("--clear", action="store_true", help="go back to the device's own name")
+    s.set_defaults(fn=cmd_nickname)
+
     s = sub.add_parser("clicks", help="switch health: saved click tests and double-click warnings; "
                                       "`clicks test` runs one in the terminal")
     s.add_argument("op", nargs="?", default="history", choices=["history", "test"])
@@ -1010,8 +1043,9 @@ def build_parser():
 
     s = sub.add_parser("rules", help="per-app automatic profile switching (KDE Plasma)",
                        description="list | on | off | add PATTERN PROFILE [--title|--steam] | remove N | "
-                                   "default previous|keep|PROFILE | games (installed Steam games)")
-    s.add_argument("op", choices=["list", "on", "off", "add", "remove", "default", "games"])
+                                   "default previous|keep|PROFILE | connect PROFILE|keep (profile loaded when the "
+                                   "mouse is plugged in or at login) | games (installed Steam games)")
+    s.add_argument("op", choices=["list", "on", "off", "add", "remove", "default", "connect", "games"])
     s.add_argument("pattern", nargs="?", help="glob on the window class, e.g. 'firefox' (or title with --title, "
                                               "or a Steam game's name / app id / 'any' with --steam)")
     s.add_argument("profile", nargs="?")

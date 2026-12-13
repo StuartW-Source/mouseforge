@@ -121,7 +121,18 @@ class MainWindow(QMainWindow):
         self.device_name = QLabel("")
         self.device_name.setObjectName("deviceName")
         self.device_name.setWordWrap(True)
-        cl.addWidget(self.device_name)
+        name_row = QHBoxLayout()
+        name_row.setSpacing(4)
+        name_row.addWidget(self.device_name, 1)
+        self.rename_btn = QToolButton()
+        self.rename_btn.setObjectName("flat")
+        self.rename_btn.setIcon(QIcon.fromTheme("document-edit", QIcon.fromTheme("edit-rename")))
+        self.rename_btn.setToolTip("Give this mouse a nickname")
+        self.rename_btn.setAutoRaise(True)
+        self.rename_btn.clicked.connect(self.rename_mouse)
+        self.rename_btn.setEnabled(False)
+        name_row.addWidget(self.rename_btn, 0, Qt.AlignmentFlag.AlignTop)
+        cl.addLayout(name_row)
         self.device_combo = QComboBox()
         self.device_combo.setToolTip("Choose which mouse to configure")
         self.device_combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -356,7 +367,7 @@ class MainWindow(QMainWindow):
         self.device_combo.blockSignals(True)
         self.device_combo.clear()
         for m in self.mice:
-            self.device_combo.addItem(m.name, m.group)
+            self.device_combo.addItem(m.label, m.group)
         idx = max(0, self.device_combo.findData(cur)) if cur else 0
         if self.mice:
             self.device_combo.setCurrentIndex(idx)
@@ -372,9 +383,33 @@ class MainWindow(QMainWindow):
             self.page_sub.setText("")
             self.device_sub.setText("Plug in a mouse, or press ⟳")
             self.device_name.setText("No mouse detected")
-        for w in (self.profile_combo, self.btn_save, self.btn_more):
+        for w in (self.profile_combo, self.btn_save, self.btn_more, self.rename_btn):
             w.setEnabled(bool(self.mice))
         self.battery.set_mice(self.mice)
+        if self.tray:
+            self.tray.rebuild()
+
+    def rename_mouse(self):
+        if not self.ctx:
+            return
+        from .. import nicknames
+        m = self.ctx.mouse
+        text, ok = QInputDialog.getText(self, "Nickname", f"Nickname for {m.name}\n(leave empty to use its own name):",
+                                        text=nicknames.get(m.id))
+        if not ok:
+            return
+        nick = nicknames.set_nickname(m.id, text)
+        for i, mm in enumerate(self.mice):
+            if mm.id == m.id:
+                self.device_combo.setItemText(i, mm.label)
+        self.device_name.setText(m.label)
+        self.device_name.setToolTip(m.name if nick else "")
+        self.say(f"{m.name}: nickname {repr(nick) if nick else 'cleared'}")
+        if getattr(self, "info_label", None) is not None:
+            try:
+                self._fill_info(False)
+            except RuntimeError:   # the Device page was rebuilt meanwhile
+                pass
         if self.tray:
             self.tray.rebuild()
 
@@ -384,7 +419,8 @@ class MainWindow(QMainWindow):
         m = self.mice[idx]
         self.ctx = context_for(m)
         hw = self.ctx.hardware
-        self.device_name.setText(m.name)
+        self.device_name.setText(m.label)
+        self.device_name.setToolTip(m.name if m.label != m.name else "")
         self.device_combo.setVisible(len(self.mice) > 1)
         driver = {"glorious-core2": "Glorious driver", "openrazer": "OpenRazer", "libratbag": "libratbag",
                   "rivalcfg": "rivalcfg"}.get(hw.name, hw.name) if hw else "no hardware driver"
@@ -1043,7 +1079,7 @@ class MainWindow(QMainWindow):
 
     def _fill_info(self, probe: bool):
         m = self.ctx.mouse
-        rows = [("Name", m.name), ("USB ID", m.id), ("Bus", m.bus_name), ("Serial / uniq", m.uniq or "-"),
+        rows = [("Name", m.name), ("Nickname", m.label if m.label != m.name else "-"), ("USB ID", m.id), ("Bus", m.bus_name), ("Serial / uniq", m.uniq or "-"),
                 ("Event nodes", ", ".join(f"{e.sysname}{' (pointer)' if e.is_pointer else ''}" for e in m.events)),
                 ("hidraw nodes", ", ".join(h["sysname"] for h in m.hidraws) or "-"),
                 ("Hardware backend", self.ctx.hardware.description if self.ctx.hardware else "none"),
@@ -1740,7 +1776,7 @@ class Tray(QSystemTrayIcon):
     def _update_tooltip(self):
         tips = [APP_NAME]
         for m in self.win.mice:
-            line = f"{m.name}\n   profile: {profiles.get_active(m.id) or 'none'}"
+            line = f"{m.label}\n   profile: {profiles.get_active(m.id) or 'none'}"
             b = self.win.battery.levels.get(m.group)
             if b:
                 line += f" · battery: {describe_battery(b)}"
@@ -1749,7 +1785,7 @@ class Tray(QSystemTrayIcon):
 
     def rebuild(self):
         from .. import handedness
-        state = tuple((m.group, tuple(profiles.list_profiles(m.id)), profiles.get_active(m.id),
+        state = tuple((m.group, m.label, tuple(profiles.list_profiles(m.id)), profiles.get_active(m.id),
                        describe_battery(self.win.battery.levels.get(m.group)), handedness.current(m))
                       for m in self.win.mice)
         if state == getattr(self, "_menu_state", None):
@@ -1761,7 +1797,7 @@ class Tray(QSystemTrayIcon):
             names = profiles.list_profiles(m.id)
             active = profiles.get_active(m.id)
             b = self.win.battery.levels.get(m.group)
-            hdr = self.menu.addAction(m.name + (f"  —  🔋 {describe_battery(b)}" if b else ""))
+            hdr = self.menu.addAction(m.label + (f"  —  🔋 {describe_battery(b)}" if b else ""))
             hdr.setEnabled(False)
             if not names:
                 a = self.menu.addAction("   (no profiles saved)")
@@ -1790,7 +1826,7 @@ class Tray(QSystemTrayIcon):
         from .. import handedness, osd
         ctx = self.win.ctx if self.win.ctx and self.win.ctx.mouse.group == mouse.group else context_for(mouse)
         if not handedness.supported(ctx):
-            self.showMessage(APP_NAME, f"Left-handed mode can't be set for {mouse.name} on this desktop.",
+            self.showMessage(APP_NAME, f"Left-handed mode can't be set for {mouse.label} on this desktop.",
                              QSystemTrayIcon.MessageIcon.Warning, 6000)
             self.rebuild()
             return
@@ -1801,8 +1837,8 @@ class Tray(QSystemTrayIcon):
             self.showMessage(APP_NAME, f"Couldn't switch hands: {e}", QSystemTrayIcon.MessageIcon.Warning, 6000)
             self.rebuild()
             return
-        self.win.say(f"{mouse.name}: {handedness.label(on).lower()}")
-        osd.show("handed", handedness.label(on), mouse.name)
+        self.win.say(f"{mouse.label}: {handedness.label(on).lower()}")
+        osd.show("handed", handedness.label(on), mouse.label)
         w = self.win.ptr_widgets.get(handedness.KEY) if self.win.ctx is ctx else None
         if w is not None:   # keep the open window in step without marking it changed
             loading, self.win._loading = self.win._loading, True

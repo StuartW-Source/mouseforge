@@ -126,6 +126,14 @@ check("service: game rule switches profile", asked == ["RL"], asked)
 d.on_focus("konsole", "konsole", "~", os.getpid())
 d._evaluate_focus()
 check("service: leaving the game goes back", asked == ["RL", "Desk"], asked)
+d.on_focus("RocketLeague", "RocketLeague", "Rocket League", game.pid)
+d._evaluate_focus()
+d.on_focus("mouseforge", "mouseforge", "MouseForge", os.getpid())   # alt-tab from the game to MouseForge
+d._evaluate_focus()
+check("service: tabbing to MouseForge's own window leaves the game too", asked == ["RL", "Desk", "RL", "Desk"], asked)
+check("MouseForge isn't offered as an app to make rules for",
+      all(r.get("class") != "mouseforge" for r in autoswitch.recent_windows()))
+check("short-lived popups (KRunner) still don't switch", autoswitch.is_ignored("org.kde.krunner"))
 d.on_focus("RocketLeague", "RocketLeague", "Rocket League")   # old KWin script: no pid
 check("service: works without a pid too (just no game match)", d.focus[3] == "")
 game.kill()
