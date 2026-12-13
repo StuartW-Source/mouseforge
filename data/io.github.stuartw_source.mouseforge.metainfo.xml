@@ -35,6 +35,17 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.3.0" date="2026-12-13">
+      <description>
+        <p>Games, chords, macros and battery life:</p>
+        <ul>
+          <li>Game-aware profiles: pick Steam games by name for profile rules and per-app buttons (native and Proton)</li>
+          <li>Chorded buttons: press two buttons together for a separate action</li>
+          <li>Macro recorder: do the keys and clicks once and MouseForge writes the macro</li>
+          <li>Battery history: a 7-day graph and an estimate of the time left</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-12">
       <description>
         <p>New button features and an on-screen display:</p>

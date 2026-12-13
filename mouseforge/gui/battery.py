@@ -221,9 +221,10 @@ class BatteryGraph(QWidget):
         while day < now:
             p.setPen(QPen(grid, 1))
             p.drawLine(int(x(day)), int(top), int(x(day)), int(bottom))
-            p.setPen(text)
-            p.drawText(QRectF(x(day) + 3, bottom + 4, 60, 16), Qt.AlignmentFlag.AlignLeft,
-                       time.strftime("%a", time.localtime(day)))
+            label = time.strftime("%a", time.localtime(day))
+            if x(day) + 3 + p.fontMetrics().horizontalAdvance(label) <= self.width():   # no clipped "Su"
+                p.setPen(text)
+                p.drawText(QRectF(x(day) + 3, bottom + 4, 60, 16), Qt.AlignmentFlag.AlignLeft, label)
             day += 86400
         pts = [s for s in self.samples if s["t"] >= t0]
         if not pts:

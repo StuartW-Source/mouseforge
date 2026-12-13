@@ -50,7 +50,7 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Shipped
 
-- [x] Unreleased: battery history and time left, macro recorder, game-aware profiles, chorded buttons
+- [x] 1.3.0: battery history and time left, macro recorder, game-aware profiles, chorded buttons
 - [x] 1.2.0: on-screen display (incl. the mouse's own DPI button), per-app button overrides, gestures, tap vs hold
 - [x] 1.1.0: any button on any mouse (buttons 9+, MMO keyboard-interface buttons, Detect a button),
       sensitivity/scroll multipliers on any desktop, scroll by holding a button, Solaar backend, Corsair

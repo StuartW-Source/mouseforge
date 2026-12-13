@@ -87,6 +87,19 @@ def write_demo_config():
         {"field": "class", "pattern": "org.blender.Blender", "profile": "Precision"},
         {"field": "title", "pattern": "*Krita*", "profile": "Precision"},
     ]})
+    # a week of battery history: ran down to 12%, charged five days ago, about 3.6% a day since (now 82%)
+    from mouseforge import battery_history as bh
+    now = time.time()
+    charged = now - 5 * 86400
+    for i in range(int(6.5 * 48)):
+        t = now - 6.5 * 86400 + i * 1800
+        if t < charged - 4 * 3600:
+            pct, chg = 34 - (t - (now - 6.5 * 86400)) / 86400 * 18, False
+        elif t < charged:
+            pct, chg = 12 + (t - (charged - 4 * 3600)) / 3600 * 22, True
+        else:
+            pct, chg = 100 - (t - charged) / 86400 * 3.6, False
+        bh.record(GLORIOUS_ID, {"percent": round(min(100, max(1, pct))), "charging": chg}, t)
     # what the write-only Glorious driver "last sent"
     state = TMP / "state" / "mouseforge" / "hardware"
     state.mkdir(parents=True, exist_ok=True)
@@ -312,6 +325,28 @@ def main():
             dlg.grab().save(str(OUT / f"{name}.png"))
             print("wrote", OUT / f"{name}.png")
             dlg.close()
+
+        # chord dialog, macro recorder, battery history
+        from mouseforge.gui.chord_dialog import ChordDialog
+        from mouseforge.gui.macro_recorder import MacroRecordDialog
+        dlg = ChordDialog(w, list(w.ctx.mouse.buttons), {"buttons": ["BTN_EXTRA", "BTN_SIDE"], "action": {
+            "type": "keys", "keys": ["KEY_PLAYPAUSE"]}}, set(), ["Desktop", "Gaming", "Precision"], 5)
+        dlg.show(); dlg.adjustSize(); dlg.resize(max(dlg.width(), 560), dlg.height()); pump(app)
+        dlg.grab().save(str(OUT / "chord-dialog.png")); print("wrote", OUT / "chord-dialog.png"); dlg.close()
+        dlg = MacroRecordDialog(w, devices=[])
+        dlg.events = [(0, "KEY_LEFTCTRL", 1), (0.02, "KEY_A", 1), (0.06, "KEY_A", 0), (0.08, "KEY_LEFTCTRL", 0),
+                      (0.3, "KEY_LEFTCTRL", 1), (0.32, "KEY_C", 1), (0.36, "KEY_C", 0), (0.38, "KEY_LEFTCTRL", 0),
+                      (0.9, "BTN_LEFT", 1), (0.95, "BTN_LEFT", 0), (1.4, "KEY_LEFTCTRL", 1), (1.42, "KEY_V", 1),
+                      (1.46, "KEY_V", 0), (1.48, "KEY_LEFTCTRL", 0)]
+        dlg._refresh(); dlg._show_state()
+        dlg.show(); dlg.adjustSize(); dlg.resize(max(dlg.width(), 560), dlg.height()); pump(app)
+        dlg.grab().save(str(OUT / "record-macro.png")); print("wrote", OUT / "record-macro.png"); dlg.close()
+        tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]
+        w.device_combo.setCurrentIndex(0); pump(app)
+        w.tabs.setCurrentIndex(tabs.index("Device")); pump(app)
+        w._refresh_battery_history(); w.battery_history.setVisible(True); pump(app)
+        w.battery_history.resize(760, w.battery_history.sizeHint().height()); pump(app)
+        w.battery_history.grab().save(str(OUT / "battery-history.png")); print("wrote", OUT / "battery-history.png")
 
         if "--gif" in sys.argv:
             make_gif(app, w)
