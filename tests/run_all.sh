@@ -6,7 +6,7 @@
 cd "$(dirname "$0")" || exit 1
 fails=0
 for t in test_remap test_features test_service test_tester test_conflict test_debug_hz test_gui test_edges \
-         test_groups test_openrazer test_rivalcfg test_desktops test_receivers test_solaar test_coverage test_osd test_appbuttons test_gestures test_taphold test_battery_history test_recorder test_steam test_chords test_sharing test_sens; do
+         test_groups test_openrazer test_rivalcfg test_desktops test_receivers test_solaar test_coverage test_osd test_appbuttons test_gestures test_taphold test_battery_history test_recorder test_steam test_chords test_sharing test_sens test_hand; do
   printf '%-16s ' "$t"
   out=$(timeout -k 5 120 python3 -u "$t.py" 2>&1 | grep -v propagateSize)
   if echo "$out" | grep -q '^ALL PASS'; then

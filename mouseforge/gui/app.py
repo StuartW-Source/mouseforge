@@ -1739,8 +1739,10 @@ class Tray(QSystemTrayIcon):
         self.setToolTip("\n".join(tips))
 
     def rebuild(self):
+        from .. import handedness
         state = tuple((m.group, tuple(profiles.list_profiles(m.id)), profiles.get_active(m.id),
-                       describe_battery(self.win.battery.levels.get(m.group))) for m in self.win.mice)
+                       describe_battery(self.win.battery.levels.get(m.group)), handedness.current(m))
+                      for m in self.win.mice)
         if state == getattr(self, "_menu_state", None):
             self._update_tooltip()
             return
@@ -1762,6 +1764,11 @@ class Tray(QSystemTrayIcon):
                 a.triggered.connect(lambda _=False, mm=m, nn=n: self._switch(mm, nn))
                 grp.addAction(a)
                 self.menu.addAction(a)
+            hand = QAction(QIcon.fromTheme("input-mouse"), "Left-handed", self.menu, checkable=True)
+            hand.setChecked(handedness.current(m))
+            hand.setToolTip("Swap the left and right buttons")
+            hand.triggered.connect(lambda on, mm=m: self.set_handed(mm, on))
+            self.menu.addAction(hand)
             self.menu.addSeparator()
         nxt = self.menu.addAction(QIcon.fromTheme("go-next"), "Next profile (middle-click)")
         nxt.triggered.connect(self.cycle)
@@ -1769,6 +1776,30 @@ class Tray(QSystemTrayIcon):
         self.menu.addSeparator()
         self.menu.addAction(QIcon.fromTheme("application-exit"), "Quit", self._quit)
         self._update_tooltip()
+
+    def set_handed(self, mouse, on: bool):
+        from .. import handedness, osd
+        ctx = self.win.ctx if self.win.ctx and self.win.ctx.mouse.group == mouse.group else context_for(mouse)
+        if not handedness.supported(ctx):
+            self.showMessage(APP_NAME, f"Left-handed mode can't be set for {mouse.name} on this desktop.",
+                             QSystemTrayIcon.MessageIcon.Warning, 6000)
+            self.rebuild()
+            return
+        try:
+            for line in handedness.set_left_handed(ctx, on):
+                self.win.say(line)
+        except Exception as e:   # backend errors, D-Bus, a mouse that just left
+            self.showMessage(APP_NAME, f"Couldn't switch hands: {e}", QSystemTrayIcon.MessageIcon.Warning, 6000)
+            self.rebuild()
+            return
+        self.win.say(f"{mouse.name}: {handedness.label(on).lower()}")
+        osd.show("handed", handedness.label(on), mouse.name)
+        w = self.win.ptr_widgets.get(handedness.KEY) if self.win.ctx is ctx else None
+        if w is not None:   # keep the open window in step without marking it changed
+            loading, self.win._loading = self.win._loading, True
+            w.set(on)
+            self.win._loading = loading
+        self.rebuild()
 
     def _switch(self, mouse, name):
         ctx = self.win.ctx if self.win.ctx and self.win.ctx.mouse.group == mouse.group else context_for(mouse)

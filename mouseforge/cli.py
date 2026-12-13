@@ -597,6 +597,32 @@ def cmd_osd(args):
     print("saved")
 
 
+def cmd_hand(args):
+    """Left/right-handed: status | left | right | toggle (applies now and saves it in the active profile)."""
+    from . import handedness, osd
+    m = _pick(args)
+    ctx = context_for(m)
+    if not handedness.supported(ctx):
+        sys.exit(f"left-handed mode can't be set for {m.name} on this desktop")
+    try:
+        now = bool(ctx.read().get("pointer", {}).get(handedness.KEY, handedness.current(m)))
+    except Exception:
+        now = handedness.current(m)
+    if args.op == "status":
+        print(f"{m.name}: {handedness.label(now).lower()}")
+        return 0
+    want = {"left": True, "right": False, "toggle": not now}[args.op]
+    try:
+        for line in handedness.set_left_handed(ctx, want):
+            print(line)
+    except (BackendError, OSError) as e:
+        sys.exit(f"error: {e}")
+    print(f"{m.name}: {handedness.label(want).lower()}")
+    if args.notify:
+        osd.show("handed", handedness.label(want), m.name)
+    return 0
+
+
 def cmd_sens(args):
     """eDPI, cm/360, and converting sensitivity between games."""
     from . import sens
@@ -874,6 +900,12 @@ def build_parser():
                    help="two buttons (back, forward, middle, BTN_TASK…) and, for add, an ACTION as in `map`")
     s.add_argument("--ms", type=int, metavar="N", help="how long to wait for the second button (20-250, default 60)")
     s.set_defaults(fn=cmd_chord)
+
+    s = sub.add_parser("hand", help="left/right-handed: `hand left`, `hand right`, `hand toggle` (good for a "
+                                    "hotkey, with --notify), `hand status`")
+    s.add_argument("op", nargs="?", default="status", choices=["status", "left", "right", "toggle"])
+    s.add_argument("--notify", action="store_true", help="show the on-screen display")
+    s.set_defaults(fn=cmd_hand)
 
     s = sub.add_parser("sens", help="eDPI and cm/360 for a game, and the same feel in another game "
                                     "(`sens cs2 1.2 --to valorant`, `sens valorant --cm 35`, `sens games`)")

@@ -112,6 +112,9 @@ On top of that:
   **Profile library** has ready-made setups (browser tabs, media control, FPS, KDE gestures, copy and
   paste); it updates from GitHub and works offline. Want yours in it? Open a pull request adding it to
   `mouseforge/library/`.
+- **Left/right-handed in one click:** a **Left-handed** toggle per mouse in the tray menu, or
+  `mouseforge hand toggle --notify` for a hotkey. It swaps the buttons right away, shows the on-screen
+  display, and is saved in the active profile so it survives a reboot and works with remapped buttons.
 - **Sensitivity calculator** (**Sensitivity calc** in the sidebar, or `mouseforge sens`): eDPI and cm per
   360° for your current DPI (including MouseForge's own multiplier), the same feel in another game, and
   the sensitivity for a turn distance you choose. Covers CS2, Apex, Valorant, Overwatch 2, Call of Duty
@@ -271,6 +274,7 @@ mouseforge profile import ~/friends.mouseforge.json "Friend's setup"
 mouseforge profile share Gaming                  # prints a share code to paste in a chat
 mouseforge profile import 'mouseforge:1:…'       # a share code, an https link or a file
 mouseforge profile library                       # ready-made profiles; `profile library 2` installs one
+mouseforge hand toggle --notify                  # swap left/right buttons (bind it to a hotkey)
 mouseforge sens cs2 1.2 --to valorant            # same feel in Valorant, at your current DPI
 mouseforge sens apex --cm 35                     # sensitivity for 35 cm per full turn
 mouseforge profile duplicate Gaming "Gaming (low DPI)"
@@ -358,6 +362,7 @@ mouseforge/
   sharing.py            share codes, link import, command review, the profile library
   library/              ready-made profiles (index.json lists them)
   sens.py               eDPI, cm/360 and sensitivity conversion between games
+  handedness.py         the left/right-handed toggle
   battery_history.py    battery samples (recorded every 5 min by the service) and the time-left estimate
   osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check

@@ -22,6 +22,7 @@ KINDS = {   # kind -> (label for settings, on by default)
     "profile": ("Profile switches", True),
     "sniper": ("Sniper button held", False),
     "layer": ("Shift layer held", False),
+    "handed": ("Left/right-handed switched", True),
 }
 STYLES = [("auto", "Automatic"), ("osd", "Desktop OSD (Plasma)"), ("notification", "Notification")]
 ICONS = {"dpi": "input-mouse", "profile": "preferences-desktop-peripherals", "sniper": "crosshairs",
