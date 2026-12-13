@@ -10,7 +10,7 @@ Rules-Requires-Root: no
 Package: mouseforge
 Architecture: all
 Depends: ${misc:Depends}, ${python3:Depends}, python3 (>= 3.10), python3-pyqt6, python3-evdev, python3-gi,
- gir1.2-glib-2.0, qt6-svg-plugins, hicolor-icon-theme
+ gir1.2-glib-2.0, qt6-svg-plugins | libqt6svg6, hicolor-icon-theme
 Recommends: libnotify-bin
 Suggests: ratbagd, solaar, openrazer-daemon
 Description: configure any mouse: DPI, polling rate, lighting, remapping and per-app profiles
