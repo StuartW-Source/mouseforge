@@ -28,7 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends debhelper dh-python python3-all
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends build-essential debhelper dh-python python3-all
       - name: Build the .deb
         run: |
           version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' mouseforge/__init__.py)
