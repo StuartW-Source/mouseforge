@@ -341,7 +341,7 @@ def cmd_profile(args):
             sys.exit("No profiles saved.")
         args.name = name
         op = "apply"
-    if not args.name:
+    if not args.name and op not in ("library", "import", "share"):
         sys.exit(f"`profile {op}` needs a NAME")
     if op == "save":
         ctx = context_for(m)
@@ -378,12 +378,51 @@ def cmd_profile(args):
             print(f"exported to {profiles.export_profile(dev, args.name, args.new_name)}")
         except KeyError as e:
             sys.exit(f"error: {e}")
-    elif op == "import":
+    elif op == "share":
+        from . import sharing
+        data = profiles.load(dev, args.name) if args.name else None
+        if data is None:
+            sys.exit(f"usage: mouseforge profile share NAME   (profiles: {', '.join(profiles.list_profiles(dev))})")
+        print(sharing.encode(data))
+        print(f"\nSend that line to share '{data['name']}'. Import it with: mouseforge profile import 'CODE'",
+              file=sys.stderr)
+    elif op in ("import", "library"):
+        from . import sharing
         try:
-            name, notes = profiles.import_profile(dev, args.name, args.new_name, device_name=m.name)
+            if op == "library":
+                entries, online = sharing.library_index()
+                if not args.all:
+                    entries = sharing.for_device(entries, dev)
+                if not args.name:
+                    print(f"Profile library ({'online' if online else 'offline copy'}):")
+                    for i, e in enumerate(entries, 1):
+                        print(f"  {i}. {e['name']:<24} {e.get('description', '')}")
+                    print("\nInstall one: mouseforge profile library NUMBER-or-NAME [NEW_NAME]")
+                    return 0
+                pick = [e for i, e in enumerate(entries, 1) if args.name == str(i)
+                        or e["name"].lower() == args.name.lower()]
+                if not pick:
+                    sys.exit(f"no library profile {args.name!r}; see `mouseforge profile library`")
+                data = sharing.library_profile(pick[0], online)
+            else:
+                if not args.name:
+                    sys.exit("usage: mouseforge profile import FILE|LINK|CODE [NEW_NAME] [--allow-commands]")
+                data = sharing.load_source(args.name)
+            for line in sharing.summary(data, dev):
+                print(line)
+            cmds = sharing.commands(data)
+            if cmds:
+                print("\nThis profile runs programs when buttons are pressed:")
+                for where, cmd in cmds:
+                    print(f"  {where}: {cmd}")
+                print("They're left out" + ("" if args.allow_commands else
+                                            "; add --allow-commands to keep them (only if you trust the source)")
+                      if not args.allow_commands else "Keeping them (--allow-commands).")
+            name, notes = profiles.import_data(dev, data, args.new_name or data.get("name"), device_name=m.name,
+                                               keep_commands=args.allow_commands)
         except (ValueError, OSError) as e:
             sys.exit(f"error: {e}")
-        print(f"imported as '{name}'")
+        print(f"imported as '{name}'  (switch to it: mouseforge profile apply '{name}')")
         for n in notes:
             print(f"note: {n}")
     elif op == "duplicate":
@@ -806,11 +845,15 @@ def build_parser():
 
     s = sub.add_parser("profile", help="manage profiles")
     s.add_argument("op", choices=["list", "save", "apply", "delete", "show", "rename", "duplicate", "export",
-                                  "import", "next", "prev"],
-                   help="export NAME FILE | import FILE [NEW_NAME] | duplicate NAME [NEW_NAME] | rename OLD NEW")
+                                  "import", "share", "library", "next", "prev"],
+                   help="export NAME FILE | import FILE|LINK|CODE [NEW_NAME] | share NAME (prints a share code) | "
+                        "library [NUMBER|NAME [NEW_NAME]] | duplicate NAME [NEW_NAME] | rename OLD NEW")
     s.add_argument("name", nargs="?")
     s.add_argument("new_name", nargs="?")
     s.add_argument("--notify", action="store_true", help="show a desktop notification (good for hotkeys)")
+    s.add_argument("--allow-commands", action="store_true",
+                   help="import/library: keep actions that run programs (left out by default)")
+    s.add_argument("--all", action="store_true", help="library: also list profiles made for other mice")
     s.set_defaults(fn=cmd_profile)
 
     s = sub.add_parser("battery", help="show the battery level of wireless mice, and the time left")

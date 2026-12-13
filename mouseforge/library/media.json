@@ -1,0 +1,59 @@
+{
+ "name": "Media control",
+ "device": "*",
+ "description": "Tilt the wheel for volume; back + forward together = play/pause; hold back and scroll to skip tracks (tap back still goes back).",
+ "buttons": {
+  "WHEEL_LEFT": {
+   "type": "keys",
+   "keys": [
+    "KEY_VOLUMEDOWN"
+   ]
+  },
+  "WHEEL_RIGHT": {
+   "type": "keys",
+   "keys": [
+    "KEY_VOLUMEUP"
+   ]
+  },
+  "BTN_SIDE": {
+   "type": "taphold",
+   "hold": {
+    "type": "layer"
+   }
+  }
+ },
+ "buttons_shift": {
+  "WHEEL_UP": {
+   "type": "keys",
+   "keys": [
+    "KEY_PREVIOUSSONG"
+   ]
+  },
+  "WHEEL_DOWN": {
+   "type": "keys",
+   "keys": [
+    "KEY_NEXTSONG"
+   ]
+  },
+  "BTN_EXTRA": {
+   "type": "keys",
+   "keys": [
+    "KEY_PLAYPAUSE"
+   ]
+  }
+ },
+ "chords": [
+  {
+   "buttons": [
+    "BTN_EXTRA",
+    "BTN_SIDE"
+   ],
+   "action": {
+    "type": "keys",
+    "keys": [
+     "KEY_PLAYPAUSE"
+    ]
+   }
+  }
+ ]
+}

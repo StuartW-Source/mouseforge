@@ -1,0 +1,39 @@
+{
+ "name": "Copy and paste",
+ "device": "*",
+ "description": "Tap forward to copy, hold it to paste; back + forward together = undo. Back still goes back.",
+ "buttons": {
+  "BTN_EXTRA": {
+   "type": "taphold",
+   "tap": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTCTRL",
+     "KEY_C"
+    ]
+   },
+   "hold": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTCTRL",
+     "KEY_V"
+    ]
+   }
+  }
+ },
+ "chords": [
+  {
+   "buttons": [
+    "BTN_EXTRA",
+    "BTN_SIDE"
+   ],
+   "action": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTCTRL",
+     "KEY_Z"
+    ]
+   }
+  }
+ ]
+}

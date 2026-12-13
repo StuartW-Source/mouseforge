@@ -37,3 +37,4 @@ include = ["mouseforge*"]
 
 [tool.setuptools.package-data]
 "mouseforge.gui" = ["*.svg"]
+"mouseforge.library" = ["*.json"]

@@ -214,8 +214,10 @@ class MainWindow(QMainWindow):
         self.act_dup = more.addAction(QIcon.fromTheme("edit-copy"), "Duplicate…", self.duplicate_profile)
         self.btn_rename = more.addAction(QIcon.fromTheme("edit-rename"), "Rename…", self.rename_profile)
         more.addSeparator()
-        self.act_export = more.addAction(QIcon.fromTheme("document-export"), "Export…", self.export_profile)
-        more.addAction(QIcon.fromTheme("document-import"), "Import…", self.import_profile)
+        self.act_share = more.addAction(QIcon.fromTheme("document-share"), "Share…", self.share_profile)
+        self.act_export = more.addAction(QIcon.fromTheme("document-export"), "Export to file…", self.export_profile)
+        more.addAction(QIcon.fromTheme("document-import"), "Import (code, link or file)…", self.import_profile)
+        more.addAction(QIcon.fromTheme("folder-download"), "Profile library…", lambda: self.import_profile(True))
         more.addSeparator()
         self.btn_delete = more.addAction(QIcon.fromTheme("edit-delete"), "Delete…", self.delete_profile)
         self.btn_more.setMenu(more)
@@ -1481,7 +1483,7 @@ class MainWindow(QMainWindow):
                 self.profile_combo.setCurrentIndex(i)
         self.profile_combo.blockSignals(False)
         has = bool(names)
-        for b in (self.btn_save, self.btn_rename, self.btn_delete, self.act_dup, self.act_export):
+        for b in (self.btn_save, self.btn_rename, self.btn_delete, self.act_dup, self.act_export, self.act_share):
             b.setEnabled(has)
         self.profile_pill.setText(f"● {active}" if active else "No profile")
         if self.tray:
@@ -1595,20 +1597,23 @@ class MainWindow(QMainWindow):
             out = profiles.export_profile(self.ctx.mouse.id, name, path)
             self.say(f"Exported '{name}' to {out}")
 
-    def import_profile(self):
+    def share_profile(self):
+        if not self.ctx:
+            return
+        name = self.profile_combo.currentData()
+        if name:
+            from .share_dialog import ShareDialog
+            ShareDialog(self, self.ctx.mouse.id, name).exec()
+
+    def import_profile(self, library: bool = False):
         if not self.ctx:   # no mouse connected
             return
-        from PyQt6.QtWidgets import QFileDialog
-        path, _ = QFileDialog.getOpenFileName(self, "Import profile", os.path.expanduser("~"),
-                                              "MouseForge profile (*.json);;All files (*)")
-        if not path:
+        from .share_dialog import ImportDialog
+        dlg = ImportDialog(self, self.ctx.mouse.id, self.ctx.mouse.name, library=library)
+        if not dlg.exec() or not dlg.result_name:
             return
-        try:
-            final, notes = profiles.import_profile(self.ctx.mouse.id, path, device_name=self.ctx.mouse.name)
-        except (ValueError, OSError) as e:
-            QMessageBox.warning(self, APP_NAME, f"Could not import:\n\n{e}")
-            return
-        self.say(f"Imported '{final}'" + "".join(f"\n  note: {n}" for n in notes))
+        final = dlg.result_name
+        self.say(f"Imported '{final}'" + "".join(f"\n  note: {n}" for n in dlg.notes))
         self._refresh_profiles()
         if QMessageBox.question(self, APP_NAME, f"Imported '{final}'.\n\nSwitch to it now?") == \
                 QMessageBox.StandardButton.Yes:

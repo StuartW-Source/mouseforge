@@ -151,20 +151,31 @@ def export_profile(device_id: str, name: str, path) -> Path:
     return path
 
 
-def import_profile(device_id: str, path, name: str | None = None, device_name: str = "") -> tuple[str, list[str]]:
-    """Import a shared profile for this mouse. Returns (saved name, notes for the user)."""
-    data = paths.read_json(Path(path))
-    if not isinstance(data, dict) or not ({"buttons", "pointer", "hardware"} & set(data)):
-        raise ValueError("that file isn't a MouseForge profile")
+def import_profile(device_id: str, path, name: str | None = None, device_name: str = "",
+                   keep_commands: bool = False) -> tuple[str, list[str]]:
+    """Import a shared profile file for this mouse. Returns (saved name, notes for the user)."""
+    from . import sharing
+    data = sharing.load_source(str(path))
+    return import_data(device_id, data, name or data.get("name") or Path(path).stem.removesuffix(".mouseforge"),
+                       device_name, keep_commands)
+
+
+def import_data(device_id: str, data: dict, name: str | None = None, device_name: str = "",
+                keep_commands: bool = False) -> tuple[str, list[str]]:
+    """Save shared profile data (from a file, link, share code or the library) as a new profile.
+    Command actions are dropped unless keep_commands. Returns (saved name, notes for the user)."""
+    from . import sharing
+    data = sharing._as_profile(data)
     notes = []
+    cmds = sharing.commands(data)
+    if cmds and not keep_commands:
+        data = sharing.strip_commands(data)
+        notes.append(f"left out {len(cmds)} command action(s); those buttons act normally")
     src = data.get("device")
-    if src and src != device_id:
+    if src and src not in (device_id, sharing.ANY_DEVICE):
         notes.append(f"made for {data.get('device_name') or src}: hardware settings this mouse doesn't have "
                      "will be ignored")
-    for key in ("buttons", "buttons_shift"):
-        if not isinstance(data.get(key, {}), dict):
-            raise ValueError(f"'{key}' in that file isn't valid")
-    final = unique_name(device_id, (name or data.get("name") or Path(path).stem).strip() or "Imported")
+    final = unique_name(device_id, (name or data.get("name") or "").strip() or "Imported")
     save(device_id, final, device_name=device_name or data.get("device_name", ""),
          hardware=data.get("hardware") or {}, pointer=data.get("pointer") or {},
          buttons=data.get("buttons") or {}, buttons_shift=data.get("buttons_shift") or {},

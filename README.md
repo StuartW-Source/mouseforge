@@ -106,6 +106,12 @@ On top of that:
   per-app button overrides, instead of typing window classes. Native and Proton games are both
   recognised: Proton windows by their `steam_app_<id>` class, native ones by the app id Steam gives the
   game's process. The installed library is read from every Steam library drive (Flatpak Steam too).
+- **Sharing and the profile library:** **Share…** gives a short code to paste anywhere; **Import** takes a
+  code, an https link (GitHub and Gist pages work) or a file and shows what's inside first. Profiles that
+  run programs are flagged, and those actions are left out unless you choose to keep them. The
+  **Profile library** has ready-made setups (browser tabs, media control, FPS, KDE gestures, copy and
+  paste); it updates from GitHub and works offline. Want yours in it? Open a pull request adding it to
+  `mouseforge/library/`.
 - **Chords:** press two buttons together for a separate action (e.g. back + forward = play/pause).
   Each button still does its own job when pressed alone; chord buttons wait a short window (60 ms by
   default, adjustable) for their partner, and buttons in no chord are never delayed.
@@ -258,6 +264,9 @@ mouseforge profile next --notify                 # bind this to a global shortcu
 mouseforge profile list | show | rename | delete
 mouseforge profile export Gaming ~/gaming.mouseforge.json
 mouseforge profile import ~/friends.mouseforge.json "Friend's setup"
+mouseforge profile share Gaming                  # prints a share code to paste in a chat
+mouseforge profile import 'mouseforge:1:…'       # a share code, an https link or a file
+mouseforge profile library                       # ready-made profiles; `profile library 2` installs one
 mouseforge profile duplicate Gaming "Gaming (low DPI)"
 mouseforge -d razer info                         # choose a mouse by index, vid:pid or part of its name
 mouseforge battery                               # battery level of wireless mice
@@ -340,6 +349,8 @@ mouseforge/
   appbuttons.py         per-app button overrides inside a profile
   steam.py              Steam library reader and which-game-is-this-window
   chords.py             two-button chords stored in a profile
+  sharing.py            share codes, link import, command review, the profile library
+  library/              ready-made profiles (index.json lists them)
   battery_history.py    battery samples (recorded every 5 min by the service) and the time-left estimate
   osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check

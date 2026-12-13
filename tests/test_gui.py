@@ -106,7 +106,8 @@ try:
     check("Activity button shows the log", w.log.isVisible())
     menu = w.btn_more.menu()
     check("profile menu has every action", {a.text() for a in menu.actions() if a.text()} >=
-          {"Save as new profile…", "Duplicate…", "Rename…", "Export…", "Import…", "Delete…"})
+          {"Save as new profile…", "Duplicate…", "Rename…", "Share…", "Export to file…",
+           "Import (code, link or file)…", "Profile library…", "Delete…"})
 
     def closer():
         ds = [d for d in app.topLevelWidgets() if isinstance(d, QDialog) and d.isVisible()]

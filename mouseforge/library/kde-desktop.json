@@ -1,0 +1,40 @@
+{
+ "name": "KDE desktop gestures",
+ "device": "*",
+ "description": "Hold the middle button and swipe: up = Overview, down = Show desktop, left/right = previous/next virtual desktop. A plain middle click still works.",
+ "buttons": {
+  "BTN_MIDDLE": {
+   "type": "gesture",
+   "up": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTMETA",
+     "KEY_W"
+    ]
+   },
+   "down": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTMETA",
+     "KEY_D"
+    ]
+   },
+   "left": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTCTRL",
+     "KEY_LEFTMETA",
+     "KEY_LEFT"
+    ]
+   },
+   "right": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTCTRL",
+     "KEY_LEFTMETA",
+     "KEY_RIGHT"
+    ]
+   }
+  }
+ }
+}

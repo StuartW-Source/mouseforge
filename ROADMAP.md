@@ -15,7 +15,7 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 - [x] Battery history graph and estimated time remaining (low-battery alerts already exist)
 - [x] Game-aware profiles: pick Steam/Proton games by name instead of typing a window class
-- [ ] Shareable profile library: one-click import from a link or file, filtered by mouse
+- [x] Shareable profile library: one-click import from a link or file, filtered by mouse
 - [ ] eDPI calculator and sensitivity conversion between games
 - [ ] Left/right-handed quick toggle in the tray
 - [ ] Accessibility: click lock, dwell click, and a toggle (not only hold) precision mode
@@ -50,6 +50,7 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Shipped
 
+- [x] Unreleased: share codes, link import and the profile library
 - [x] 1.3.0: battery history and time left, macro recorder, game-aware profiles, chorded buttons
 - [x] 1.2.0: on-screen display (incl. the mouse's own DPI button), per-app button overrides, gestures, tap vs hold
 - [x] 1.1.0: any button on any mouse (buttons 9+, MMO keyboard-interface buttons, Detect a button),

@@ -1,0 +1,55 @@
+{
+ "name": "Browser and tabs",
+ "device": "*",
+ "description": "Back/forward as usual; tilt the wheel to switch tabs; back + forward together reopens the last closed tab; hold the middle button and swipe to close or open tabs.",
+ "buttons": {
+  "WHEEL_LEFT": {
+   "type": "keys",
+   "keys": [
+    "KEY_LEFTCTRL",
+    "KEY_LEFTSHIFT",
+    "KEY_TAB"
+   ]
+  },
+  "WHEEL_RIGHT": {
+   "type": "keys",
+   "keys": [
+    "KEY_LEFTCTRL",
+    "KEY_TAB"
+   ]
+  },
+  "BTN_MIDDLE": {
+   "type": "gesture",
+   "down": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTCTRL",
+     "KEY_W"
+    ]
+   },
+   "up": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTCTRL",
+     "KEY_T"
+    ]
+   }
+  }
+ },
+ "chords": [
+  {
+   "buttons": [
+    "BTN_EXTRA",
+    "BTN_SIDE"
+   ],
+   "action": {
+    "type": "keys",
+    "keys": [
+     "KEY_LEFTCTRL",
+     "KEY_LEFTSHIFT",
+     "KEY_T"
+    ]
+   }
+  }
+ ]
+}

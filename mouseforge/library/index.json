@@ -1,0 +1,45 @@
+{
+ "version": 1,
+ "profiles": [
+  {
+   "file": "browser.json",
+   "name": "Browser and tabs",
+   "description": "Back/forward as usual; tilt the wheel to switch tabs; back + forward together reopens the last closed tab; hold the middle button and swipe to close or open tabs.",
+   "devices": [
+    "*"
+   ]
+  },
+  {
+   "file": "media.json",
+   "name": "Media control",
+   "description": "Tilt the wheel for volume; back + forward together = play/pause; hold back and scroll to skip tracks (tap back still goes back).",
+   "devices": [
+    "*"
+   ]
+  },
+  {
+   "file": "fps.json",
+   "name": "FPS gaming",
+   "description": "Hold back for a 35% sniper slow-down; forward is push-to-talk (V); nothing else changes.",
+   "devices": [
+    "*"
+   ]
+  },
+  {
+   "file": "kde-desktop.json",
+   "name": "KDE desktop gestures",
+   "description": "Hold the middle button and swipe: up = Overview, down = Show desktop, left/right = previous/next virtual desktop. A plain middle click still works.",
+   "devices": [
+    "*"
+   ]
+  },
+  {
+   "file": "editing.json",
+   "name": "Copy and paste",
+   "description": "Tap forward to copy, hold it to paste; back + forward together = undo. Back still goes back.",
+   "devices": [
+    "*"
+   ]
+  }
+ ]
+}

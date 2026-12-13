@@ -1,0 +1,17 @@
+{
+ "name": "FPS gaming",
+ "device": "*",
+ "description": "Hold back for a 35% sniper slow-down; forward is push-to-talk (V); nothing else changes.",
+ "buttons": {
+  "BTN_SIDE": {
+   "type": "sniper",
+   "factor": 0.35
+  },
+  "BTN_EXTRA": {
+   "type": "keys",
+   "keys": [
+    "KEY_V"
+   ]
+  }
+ }
+}
