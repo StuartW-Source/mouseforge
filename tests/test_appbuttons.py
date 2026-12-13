@@ -55,7 +55,7 @@ check("duplicate copies them", profiles.load("1234-5678", d)["app_buttons"] == p
 # --- CLI (needs a real mouse) ---------------------------------------------------------------------
 from mouseforge import devices  # noqa: E402
 
-real = devices.detect()
+real = [] if os.environ.get("CI") else devices.detect()   # CI's virtual pointers aren't real mice
 if real:
     env = dict(os.environ)
     run = lambda *a: subprocess.run([sys.executable, "-m", "mouseforge", *a], cwd=ROOT, capture_output=True,  # noqa

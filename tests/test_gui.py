@@ -28,7 +28,8 @@ from PyQt6.QtWidgets import QApplication, QDialog  # noqa: E402
 app = QApplication(sys.argv)
 from mouseforge import devices  # noqa: E402
 
-real = devices.detect
+# CI machines can expose a virtual pointer (e.g. a hypervisor's): only a desk's real mice count here
+real = (lambda include_keyboards=False: []) if os.environ.get("CI") else devices.detect
 extra = [devices.Mouse(vendor=0x1532, product=0x0084, name="Razer DeathAdder V2", bus=3, group="fake-razer"),
          devices.Mouse(vendor=0x1AF3, product=0x0001, name="ZOWIE EC2", bus=3, group="fake-zowie"),
          devices.Mouse(vendor=0x1B1C, product=0x1B5E, name="Corsair HARPOON", bus=3, group="fake-corsair")]
