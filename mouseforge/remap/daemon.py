@@ -118,7 +118,12 @@ class Session:
         self.ui_fd = self.ui.fd
         self.pressed: dict[str, dict | None] = {}   # source -> action it was pressed with (None = passthrough)
         self.macros: dict[str, "MacroRunner"] = {}
-        self.snipers: dict[str, float] = {}         # source -> slow-down factor while held
+        self.snipers: dict[str, float] = {}         # source -> slow-down factor while held (or toggled on)
+        self.lock_down_at: float | None = None      # click lock: when the left button went down
+        self.locked = False                         # click lock: left button held for you
+        self.dwell_at: float | None = None          # dwell click: when it's due (pointer stopped moving)
+        self.dwell_moved = 0                        # dwell click: travel since the last click
+        self.down: set[int] = set()                 # dwell click: physical buttons down right now
         self.sniper_acc = {REL_X: 0.0, REL_Y: 0.0}  # sub-pixel remainders while sniping
         self.gestures: dict[str, list[int]] = {}    # source -> [dx, dy] moved while its gesture button is held
         self.pending: dict[str, tuple] = {}         # tap/hold source -> (action, deadline): not decided yet
@@ -176,6 +181,10 @@ class Session:
         self.scroll_gain = float(m["scroll"])
         self.scaling = self.gain != 1.0 or self.scroll_gain != 1.0
         self.motion_acc = {}   # code -> sub-unit remainder
+        self.click_lock = int(m["click_lock"]) / 1000
+        self.dwell = int(m["dwell"]) / 1000
+        if not self.dwell:
+            self.dwell_at, self.dwell_moved = None, 0
 
     def _scaled(self, code: int, value: int, factor: float):
         """value * factor, carrying the fraction to the next event so slow movement isn't lost."""
@@ -205,6 +214,8 @@ class Session:
         self.chord_on.clear()
         self.chord_owner.clear()
         self.layer = 0
+        self.locked, self.lock_down_at, self.dwell_at, self.dwell_moved = False, None, None, 0
+        self.down.clear()
         try:
             os.write(self.ui_fd, out)
         except OSError:
@@ -279,8 +290,9 @@ class Session:
     def process(self, data: bytes):
         """Translate one batch of raw input_event structs and forward it to the virtual device."""
         types = data[16::EV_SIZE]          # low byte of each event's type
-        if not ((self.watched or self.pending or self.chord_wait) and _TYPE_KEY in types) and not (
-                (self.snipers or self.gestures or self.wheel_v or self.wheel_h or self.scaling)
+        if not ((self.watched or self.pending or self.chord_wait or self.click_lock or self.dwell)
+                and _TYPE_KEY in types) and not (
+                (self.snipers or self.gestures or self.wheel_v or self.wheel_h or self.scaling or self.dwell)
                 and _TYPE_REL in types):
             os.write(self.ui_fd, data)     # fast path: nothing to translate in this batch
             return
@@ -307,7 +319,18 @@ class Session:
                 continue
             if self.chord_wait and t == EV_KEY and v == 1:
                 self._flush_chord_waits()
+            if t == EV_KEY and self.dwell and v != 2:
+                if v:
+                    self.down.add(c)
+                    self.dwell_at, self.dwell_moved = None, 0   # a real click: wait for the pointer to move
+                else:
+                    self.down.discard(c)
+            if t == EV_KEY and c == BTN_LEFT and (self.click_lock or self.locked):
+                if not self._click_lock(v, raw):
+                    continue
             if t == EV_REL:
+                if self.dwell and c in (REL_X, REL_Y) and v:
+                    self._dwell_moved(abs(v))
                 if self.gestures and c in (REL_X, REL_Y):   # gesture held: the pointer stays put
                     i = 0 if c == REL_X else 1
                     for g in self.gestures.values():
@@ -422,6 +445,17 @@ class Session:
             self.layer = self.layer + 1 if value else max(0, self.layer - 1)
             if value and self.layer == 1:
                 self.worker(lambda: osd.show("layer", "Shift layer", self.mouse.name))
+        elif t == "sniper" and action.get("toggle"):
+            if value:   # press: flip precision mode; the release does nothing
+                key = src + ":toggle"
+                if self.snipers.pop(key, None) is not None:
+                    if not self.snipers:
+                        self.sniper_acc = {REL_X: 0.0, REL_Y: 0.0}
+                    self.worker(lambda: osd.show("sniper", "Precision off", self.mouse.name))
+                else:
+                    self.snipers[key] = max(0.05, min(0.95, float(action.get("factor", 0.3))))
+                    pct = round(self.snipers[key] * 100)
+                    self.worker(lambda: osd.show("sniper", f"Precision on ({pct}%)", self.mouse.name))
         elif t == "sniper":
             if value:
                 self.snipers[src] = max(0.05, min(0.95, float(action.get("factor", 0.3))))
@@ -529,16 +563,61 @@ class Session:
                 self._run_part(src, "hold", action.get("hold"), 1)
 
     def next_deadline(self) -> float | None:
-        return min([d for _a, d in self.pending.values()] + list(self.chord_wait.values()), default=None)
+        due = [d for _a, d in self.pending.values()] + list(self.chord_wait.values())
+        if self.dwell_at is not None:
+            due.append(self.dwell_at)
+        return min(due, default=None)
+
+    # -- accessibility: click lock and dwell click --------------------------------------------------
+    def _click_lock(self, v: int, raw) -> bool:
+        """The physical left button with click lock on. True = forward the event as it is."""
+        if v == 2:
+            return not self.locked
+        if self.locked:
+            if v == 0:   # the click that ends the lock: let go on release
+                self.locked = False
+                self.lock_down_at = None
+                self.worker(lambda: osd.show("access", "Click lock off", self.mouse.name))
+                return True
+            return False   # press while locked: the button is already down
+        if v == 1:
+            self.lock_down_at = time.monotonic()
+            return True
+        held = time.monotonic() - (self.lock_down_at or time.monotonic())
+        self.lock_down_at = None
+        if self.click_lock and held >= self.click_lock:
+            self.locked = True     # keep holding: swallow this release
+            self.worker(lambda: osd.show("access", "Click lock on", self.mouse.name))
+            return False
+        return True
+
+    def _dwell_moved(self, amount: int):
+        if self.locked or self.down:
+            return   # dragging: a dwell click would drop it
+        self.dwell_moved += amount
+        if self.dwell_moved >= DWELL_ARM:
+            self.dwell_at = time.monotonic() + self.dwell
+            self.schedule(self.dwell_at)
+
+    def _dwell_click(self, now: float):
+        if self.dwell_at is None or now < self.dwell_at:
+            return
+        self.dwell_at, self.dwell_moved = None, 0
+        if self.locked or self.down or self.held or self.pressed:
+            return   # something's held: don't click over it
+        self._emit(EV_KEY, BTN_LEFT, 1); self._syn()
+        self._emit(EV_KEY, BTN_LEFT, 0); self._syn()
+        log.debug("%s: dwell click", self.mouse.name)
 
     def tick(self, now: float):
         """Called by the daemon's timer: holds whose time is up start now, and chord buttons whose
         partner never came act normally."""
-        if not (self.pending or self.chord_wait):
+        if not (self.pending or self.chord_wait or self.dwell_at is not None):
             return
         out = self.out = bytearray()
         self._resolve_holds(now)
         self._flush_chord_waits(now)
+        self._dwell_click(now)
         if out:
             try:
                 os.write(self.ui_fd, out)
@@ -568,6 +647,8 @@ class Session:
 TAPHOLD_MS = 200                            # held longer than this = hold
 GESTURE_THRESHOLD = 60                      # counts of travel before a press counts as a swipe
 GESTURE_EXCLUDED = {"gesture", "layer", "sniper", "default", "taphold"}
+DWELL_ARM = 6                               # counts of travel before a stop counts (ignores sensor jitter)
+BTN_LEFT = 0x110
 
 
 def _actions():
@@ -1181,7 +1262,7 @@ class Daemon:
 
     def _run_timers(self, now: float):
         for s in self.sessions.values():
-            if s.pending or s.chord_wait:
+            if s.pending or s.chord_wait or s.dwell_at is not None:
                 s.tick(now)
         with self.focus_lock:
             focus_due = self.focus_at is not None and now - self.focus_at >= FOCUS_SETTLE

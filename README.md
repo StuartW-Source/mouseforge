@@ -112,8 +112,13 @@ On top of that:
   **Profile library** has ready-made setups (browser tabs, media control, FPS, KDE gestures, copy and
   paste); it updates from GitHub and works offline. Want yours in it? Open a pull request adding it to
   `mouseforge/library/`.
+- **Accessibility** (Pointer page, any desktop): **click lock** (hold the left button a moment and it stays
+  held, so you can drag without holding; click again to let go), **dwell click** (clicks by itself when
+  the pointer stops), and a **toggle precision mode** (set a button to Sniper with Toggle, or
+  `mouseforge map BTN_SIDE precision:30`). Done by the remap service, so they work on every desktop.
 - **Left/right-handed in one click:** a **Left-handed** toggle per mouse in the tray menu, or
-  `mouseforge hand toggle --notify` for a hotkey. It swaps the buttons right away, shows the on-screen
+  `mouseforge set click_lock=1000 dwell=800          # accessibility: click lock and dwell click (0 = off)
+mouseforge hand toggle --notify` for a hotkey. It swaps the buttons right away, shows the on-screen
   display, and is saved in the active profile so it survives a reboot and works with remapped buttons.
 - **Sensitivity calculator** (**Sensitivity calc** in the sidebar, or `mouseforge sens`): eDPI and cm per
   360° for your current DPI (including MouseForge's own multiplier), the same feel in another game, and

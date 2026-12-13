@@ -103,7 +103,8 @@ def _parse_value(key, raw):
 
 
 MOTION_KEYS = {"sensitivity_multiplier": "sensitivity", "multiplier": "sensitivity", "mult": "sensitivity",
-               "scroll_multiplier": "scroll"}
+               "scroll_multiplier": "scroll", "click_lock": "click_lock", "clicklock": "click_lock",
+               "dwell": "dwell", "dwell_click": "dwell"}
 
 
 def _profile_for_edit(m) -> str:
@@ -881,7 +882,7 @@ def build_parser():
     s = sub.add_parser("map", help="remap a button in the active profile",
                        description="ACTION: default | disabled | button:middle | keys:ctrl+c | scroll:up | "
                                    "command:'konsole' | profile:next | profile:NAME | dpi:next | dpi:prev | dpi:2 | "
-                                   "sniper:30 | layer | macro:'ctrl+c, wait 50, click left' | "
+                                   "sniper:30 | precision:30 (toggle) | layer | macro:'ctrl+c, wait 50, click left' | "
                                    "macro-repeat:'click left, wait 40' (rapid-fire) | macro-toggle:'hold w, wait 1000' | "
                                    "gesture:kde | gesture:media | gesture:'up=keys:meta+w; down=keys:meta+d; tap=default'")
     s.add_argument("button", help="BTN_SIDE, BTN_EXTRA, BTN_MIDDLE, WHEEL_LEFT... (or back/forward/middle)")

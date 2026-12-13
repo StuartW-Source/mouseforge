@@ -225,6 +225,8 @@ class CapWidget:
             self.w.setSingleStep(p.get("step", 1))
             if p.get("suffix"):
                 self.w.setSuffix(" " + p["suffix"])
+            if p.get("off"):
+                self.w.setSpecialValueText(p["off"])   # shown at the minimum (0)
             self.w.setKeyboardTracking(False)
             self.w.valueChanged.connect(on_change)
             self.get = self.w.value

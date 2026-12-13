@@ -10,6 +10,7 @@ An action is a small dict:
   {"type": "profile", "target": "next"}            switch profile: next / prev / <profile name>
   {"type": "dpi", "target": "next"}                hardware DPI stage: next / prev / 1..6
   {"type": "sniper", "factor": 0.3}                slow the pointer to 30% while held (instant, any desktop)
+  {"type": "sniper", "factor": 0.3, "toggle": true} precision mode: press once for slow, again for normal
   {"type": "layer"}                                hold for the shift layer (profile "buttons_shift")
   {"type": "macro", "mode": "once", "steps": [...]}   key/click sequence; mode once / repeat (while held) / toggle
 
@@ -255,7 +256,10 @@ def describe(action: dict | None) -> str:
         tgt = str(action.get("target", "next"))
         return {"next": "DPI stage up", "prev": "DPI stage down"}.get(tgt, f"DPI stage {tgt}")
     if t == "sniper":
-        return f"Sniper ({round(float(action.get('factor', 0.3)) * 100)}% speed while held)"
+        pct = round(float(action.get('factor', 0.3)) * 100)
+        if action.get("toggle"):
+            return f"Precision mode on/off ({pct}% speed)"
+        return f"Sniper ({pct}% speed while held)"
     if t == "layer":
         return "Shift layer (hold)"
     if t == "taphold":
@@ -277,7 +281,7 @@ def describe(action: dict | None) -> str:
 
 def parse_cli_action(spec: str) -> dict:
     """CLI form: default | disabled | button:BTN_MIDDLE | keys:ctrl+c | scroll:up | command:konsole |
-    profile:next | dpi:next | sniper:30 | layer | macro:'ctrl+c, wait 50' | macro-repeat:'click left, wait 40'
+    profile:next | dpi:next | sniper:30 | precision:30 | layer | macro:'ctrl+c, wait 50' | macro-repeat:'click left, wait 40'
     | macro-toggle:... | gesture:kde | gesture:media | gesture:'up=keys:meta+w; left=keys:ctrl+meta+left; tap=default'
     | taphold:'tap=keys:alt+left; hold=layer; ms=250'"""
     t, _, arg = spec.partition(":")
@@ -301,12 +305,12 @@ def parse_cli_action(spec: str) -> dict:
         return {"type": "profile", "target": arg or "next"}
     if t == "dpi":
         return {"type": "dpi", "target": arg or "next"}
-    if t == "sniper":
+    if t in ("sniper", "precision"):
         f = float(arg or 0.3)
         f = f / 100 if f > 1 else f
         if not 0.05 <= f <= 0.95:
-            raise ValueError("sniper speed must be between 5% and 95% (e.g. sniper:30)")
-        return {"type": "sniper", "factor": round(f, 2)}
+            raise ValueError(f"{t} speed must be between 5% and 95% (e.g. {t}:30)")
+        return {"type": "sniper", "factor": round(f, 2), **({"toggle": True} if t == "precision" else {})}
     if t == "layer":
         return {"type": "layer"}
     if t in ("taphold", "tap-hold"):

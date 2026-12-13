@@ -77,7 +77,8 @@ try:
     check("Zowie: still gets Pointer and Buttons pages", "Pointer" in tabs() and "Buttons" in tabs())
     check("on-screen display settings present", {"enabled", "style", "dpi", "profile", "sniper", "layer"} <=
           set(getattr(w, "osd_widgets", {})))
-    check("multipliers on the Pointer page for any mouse", set(w.motion_widgets) == {"sensitivity", "scroll"})
+    check("multipliers on the Pointer page for any mouse", set(w.motion_widgets) ==
+          {"sensitivity", "scroll", "click_lock", "dwell"})
     w.motion_widgets["sensitivity"].set(1.5); w._mark_dirty(); w.apply(); pump(0.2)
     from mouseforge import profiles as P
     zid = w.ctx.mouse.id

@@ -538,7 +538,16 @@ class MainWindow(QMainWindow):
             lay.addWidget(msg)
         box = QGroupBox("Applied by MouseForge (any desktop)")
         bl = QVBoxLayout(box)
-        self._add_caps(bl, motion.CAPS, self.motion_widgets)
+        self._add_caps(bl, [c for c in motion.CAPS if c.key not in motion.ACCESS], self.motion_widgets)
+        lay.addWidget(box)
+        box = QGroupBox("Accessibility (any desktop)")
+        bl = QVBoxLayout(box)
+        self._add_caps(bl, [c for c in motion.CAPS if c.key in motion.ACCESS], self.motion_widgets)
+        tip = QLabel("<small>For slow, precise pointing, set a button to <b>Sniper</b> with <b>Toggle</b> ticked "
+                     "on the Buttons page: one press for precision mode, another to go back.</small>")
+        tip.setWordWrap(True)
+        tip.setTextFormat(Qt.TextFormat.RichText)
+        bl.addWidget(tip)
         lay.addWidget(box)
         self.tabs.addTab(page, QIcon.fromTheme("transform-move"), "Pointer")
 

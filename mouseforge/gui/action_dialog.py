@@ -5,8 +5,8 @@ from __future__ import annotations
 import html
 
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel, QLineEdit,
-                             QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout,
+from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QHBoxLayout, QLabel,
+                             QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout,
                              QWidget)
 
 from ..remap import actions
@@ -166,8 +166,10 @@ class ActionDialog(QDialog):
         self.sniper.setSingleStep(5)
         self.sniper.setSuffix(" %")
         self.sniper.setValue(30)
-        w = QWidget(); f = QFormLayout(w); f.addRow("Pointer speed while held", self.sniper)
-        hint = QLabel("<small>Slows the pointer instantly while the button is held, for precise aiming. "
+        self.sniper_toggle = QCheckBox("Toggle: press once for slow, again for normal (precision mode)")
+        w = QWidget(); f = QFormLayout(w); f.addRow("Pointer speed", self.sniper); f.addRow("", self.sniper_toggle)
+        hint = QLabel("<small>Slows the pointer instantly while the button is held (or until pressed again, with "
+                      "Toggle), for precise aiming or steadier pointing. "
                       "Works on every desktop and doesn't touch the mouse's DPI.</small>")
         hint.setWordWrap(True)
         f.addRow("", hint)
@@ -304,6 +306,7 @@ class ActionDialog(QDialog):
             self._select(self.dpi, str(a.get("target", "next")))
         elif t == "sniper":
             self.sniper.setValue(round(float(a.get("factor", 0.3)) * 100))
+            self.sniper_toggle.setChecked(bool(a.get("toggle")))
         elif t == "macro":
             self._select(self.macro_mode, a.get("mode", "once"))
             self.macro.setPlainText(actions.format_macro(a.get("steps", [])))
@@ -405,6 +408,8 @@ class ActionDialog(QDialog):
             a = {"type": "profile", "target": self.prof.currentData()}
         elif t == "sniper":
             a = {"type": "sniper", "factor": round(self.sniper.value() / 100, 2)}
+            if self.sniper_toggle.isChecked():
+                a["toggle"] = True
         elif t == "macro":
             steps = self._check_macro()
             if not steps:
