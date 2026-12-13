@@ -597,6 +597,52 @@ def cmd_osd(args):
     print("saved")
 
 
+def cmd_sens(args):
+    """eDPI, cm/360, and converting sensitivity between games."""
+    from . import sens
+    if args.game == "games":
+        for k, name, yaw in sens.GAMES:
+            print(f"  {k:<10} {name:<42} yaw {yaw:g}")
+        print("\nOr give any yaw value (degrees per count at sensitivity 1) instead of a game.")
+        return 0
+    try:
+        yaw = sens.game_yaw(args.game)
+        to_yaw = sens.game_yaw(args.to) if args.to else None
+    except ValueError as e:
+        sys.exit(f"error: {e}")
+    dpi, note = args.dpi, ""
+    if not dpi:
+        try:
+            mice = devices.detect()
+            m = devices.find(args.device, mice) if mice else None
+        except Exception:
+            m = None
+        if m and profiles.get_active(m.id):
+            raw, mult = sens.effective_dpi(profiles.load(m.id, profiles.get_active(m.id)))
+            if raw:
+                dpi = round(raw * mult)
+                note = f"  ({raw} DPI from profile '{profiles.get_active(m.id)}'" + \
+                       (f" × {mult:g} MouseForge multiplier" if abs(mult - 1) > 1e-6 else "") + ")"
+    if not dpi:
+        sys.exit("error: couldn't tell your DPI; add --dpi N")
+    gname = sens.NAMES.get(args.game.lower(), args.game)
+    print(f"DPI {dpi}{note}")
+    if args.cm:
+        print(f"{gname}: sensitivity {sens.nice(sens.sens_for_cm(args.cm, dpi, yaw))} for {args.cm:g} cm per 360°")
+        return 0
+    if args.sens is None:
+        sys.exit("usage: mouseforge sens GAME SENS [--to GAME] [--dpi N] [--to-dpi N]   or   sens GAME --cm 35")
+    cm = sens.cm_per_360(dpi, args.sens, yaw)
+    print(f"{gname} {sens.nice(args.sens)}: eDPI {sens.edpi(dpi, args.sens):g}, {cm:.1f} cm per 360° "
+          f"({cm / sens.CM_PER_INCH:.1f} in)")
+    if to_yaw:
+        to_dpi = args.to_dpi or dpi
+        conv = sens.convert(args.sens, yaw, to_yaw, dpi, to_dpi)
+        print(f"{sens.NAMES.get(args.to.lower(), args.to)}: sensitivity {sens.nice(conv)}"
+              + (f" at {to_dpi} DPI" if to_dpi != dpi else ""))
+    return 0
+
+
 def cmd_record(args):
     """Record a macro from the keyboard and mouse, print it, and optionally map it to a button."""
     import argparse as _ap
@@ -828,6 +874,16 @@ def build_parser():
                    help="two buttons (back, forward, middle, BTN_TASK…) and, for add, an ACTION as in `map`")
     s.add_argument("--ms", type=int, metavar="N", help="how long to wait for the second button (20-250, default 60)")
     s.set_defaults(fn=cmd_chord)
+
+    s = sub.add_parser("sens", help="eDPI and cm/360 for a game, and the same feel in another game "
+                                    "(`sens cs2 1.2 --to valorant`, `sens valorant --cm 35`, `sens games`)")
+    s.add_argument("game", help="cs2, apex, valorant, overwatch, cod… (`sens games` lists them) or a yaw value")
+    s.add_argument("sens", nargs="?", type=float, help="your sensitivity in that game")
+    s.add_argument("--to", metavar="GAME", help="convert to this game")
+    s.add_argument("--dpi", type=int, help="your DPI (default: the active profile's stage × MouseForge multiplier)")
+    s.add_argument("--to-dpi", type=int, metavar="N", help="DPI you'll use in the other game (default: same)")
+    s.add_argument("--cm", type=float, help="the sensitivity for this many cm per 360° instead")
+    s.set_defaults(fn=cmd_sens)
 
     s = sub.add_parser("record", help="record a macro by doing it: keys and clicks until Esc",
                        description="Records every keyboard and mouse (nothing is blocked), prints the macro, "

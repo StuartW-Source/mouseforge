@@ -172,6 +172,8 @@ class MainWindow(QMainWindow):
             return b
         side_button("measure", "Test mouse", "Measure the real polling rate and DPI, and check the "
                     "switches for double clicks", self.show_tester)
+        side_button("accessories-calculator", "Sensitivity calc", "eDPI, cm per 360°, and the same sensitivity "
+                    "in another game", self.show_sens)
         side_button("dialog-ok-apply", "Setup check", "Check permissions, services and drivers, with fixes",
                     self.show_doctor)
         self.activity_btn = side_button("view-list-text", "Activity", "Show or hide the activity log",
@@ -1618,6 +1620,25 @@ class MainWindow(QMainWindow):
         if QMessageBox.question(self, APP_NAME, f"Imported '{final}'.\n\nSwitch to it now?") == \
                 QMessageBox.StandardButton.Yes:
             self.switch_profile(self.ctx, final)
+
+    def show_sens(self):
+        from .. import sens, steam
+        from .sens_dialog import SensDialog
+        dpi = None
+        if self.ctx and self.dpi_editor:
+            stages, idx = self.dpi_editor.get(), self.dpi_editor.active() - 1
+            if 0 <= idx < len(stages):
+                dpi = stages[idx]["dpi"]
+        elif self.ctx and "dpi" in self.hw_widgets:
+            dpi = self.hw_widgets["dpi"].get()
+        mult = 1.0
+        if "sensitivity" in self.motion_widgets:
+            mult = float(self.motion_widgets["sensitivity"].get())
+        try:
+            installed = {sens.STEAM_IDS[g["appid"]] for g in steam.installed_games() if g["appid"] in sens.STEAM_IDS}
+        except OSError:
+            installed = set()
+        SensDialog(self, dpi if isinstance(dpi, int) else None, mult, installed).exec()
 
     def show_tester(self):
         if not self.ctx:

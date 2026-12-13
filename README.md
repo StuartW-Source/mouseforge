@@ -112,6 +112,10 @@ On top of that:
   **Profile library** has ready-made setups (browser tabs, media control, FPS, KDE gestures, copy and
   paste); it updates from GitHub and works offline. Want yours in it? Open a pull request adding it to
   `mouseforge/library/`.
+- **Sensitivity calculator** (**Sensitivity calc** in the sidebar, or `mouseforge sens`): eDPI and cm per
+  360° for your current DPI (including MouseForge's own multiplier), the same feel in another game, and
+  the sensitivity for a turn distance you choose. Covers CS2, Apex, Valorant, Overwatch 2, Call of Duty
+  and more, plus a custom yaw for anything else.
 - **Chords:** press two buttons together for a separate action (e.g. back + forward = play/pause).
   Each button still does its own job when pressed alone; chord buttons wait a short window (60 ms by
   default, adjustable) for their partner, and buttons in no chord are never delayed.
@@ -267,6 +271,8 @@ mouseforge profile import ~/friends.mouseforge.json "Friend's setup"
 mouseforge profile share Gaming                  # prints a share code to paste in a chat
 mouseforge profile import 'mouseforge:1:…'       # a share code, an https link or a file
 mouseforge profile library                       # ready-made profiles; `profile library 2` installs one
+mouseforge sens cs2 1.2 --to valorant            # same feel in Valorant, at your current DPI
+mouseforge sens apex --cm 35                     # sensitivity for 35 cm per full turn
 mouseforge profile duplicate Gaming "Gaming (low DPI)"
 mouseforge -d razer info                         # choose a mouse by index, vid:pid or part of its name
 mouseforge battery                               # battery level of wireless mice
@@ -351,6 +357,7 @@ mouseforge/
   chords.py             two-button chords stored in a profile
   sharing.py            share codes, link import, command review, the profile library
   library/              ready-made profiles (index.json lists them)
+  sens.py               eDPI, cm/360 and sensitivity conversion between games
   battery_history.py    battery samples (recorded every 5 min by the service) and the time-left estimate
   osd.py                on-screen display (Plasma OSD, or a replacing notification elsewhere)
   doctor.py             setup check
