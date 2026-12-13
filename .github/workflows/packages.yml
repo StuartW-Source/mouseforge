@@ -5,8 +5,7 @@ name: packages
 on:
   push:
     tags: ["v*"]
-    branches: [main]
-    paths: ["packaging/**", ".copr/**", ".github/workflows/packages.yml"]
+    branches: [main]   # every push: this is also where the code is tested on Ubuntu's and Fedora's Python
   workflow_dispatch:
     inputs:
       tag:
