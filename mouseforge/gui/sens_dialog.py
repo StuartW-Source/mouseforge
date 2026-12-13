@@ -41,6 +41,7 @@ class SensDialog(QDialog):
                     + "." if dpi else "Enter your mouse's DPI.")
         note = QLabel(f"<small>{dpi_note} Games see the counts after MouseForge's multiplier, so this is the DPI "
                       "they act on.</small>")
+        note.setMinimumHeight(note.fontMetrics().lineSpacing() * 3)   # wrapped text in a form row gets clipped
         note.setWordWrap(True)
         note.setTextFormat(Qt.TextFormat.RichText)
         f.addRow("", note)
@@ -136,12 +137,12 @@ class SensDialog(QDialog):
         dpi, s = self.dpi.value(), self.sens.value()
         yaw, to_yaw = self._yaw_of(self.game, self.yaw), self._yaw_of(self.to_game, self.to_yaw)
         cm = sens.cm_per_360(dpi, s, yaw)
-        self.result.setText(f"eDPI <b>{sens.edpi(dpi, s):g}</b> · <b>{cm:.1f} cm</b> per 360° "
+        self.result.setText(f"eDPI <b>{sens.edpi_text(dpi, s)}</b> · <b>{cm:.1f} cm</b> per 360° "
                             f"({cm / sens.CM_PER_INCH:.1f} in)")
         to_dpi = self.to_dpi.value() or dpi
         conv = sens.convert(s, yaw, to_yaw, dpi, to_dpi)
         self._converted_text = sens.nice(conv)
         self.converted.setText(f"<b style='font-size:13pt'>{self._converted_text}</b> "
-                               f"(eDPI {sens.edpi(to_dpi, conv):g})")
+                               f"(eDPI {sens.edpi_text(to_dpi, conv)})")
         target = sens.sens_for_cm(self.cm.value(), dpi, yaw)
         self.for_cm.setText(f"<b>{sens.nice(target)}</b> in {self.game.currentText().split('  (')[0]}")

@@ -737,7 +737,7 @@ def cmd_sens(args):
     if args.sens is None:
         sys.exit("usage: mouseforge sens GAME SENS [--to GAME] [--dpi N] [--to-dpi N]   or   sens GAME --cm 35")
     cm = sens.cm_per_360(dpi, args.sens, yaw)
-    print(f"{gname} {sens.nice(args.sens)}: eDPI {sens.edpi(dpi, args.sens):g}, {cm:.1f} cm per 360° "
+    print(f"{gname} {sens.nice(args.sens)}: eDPI {sens.edpi_text(dpi, args.sens)}, {cm:.1f} cm per 360° "
           f"({cm / sens.CM_PER_INCH:.1f} in)")
     if to_yaw:
         to_dpi = args.to_dpi or dpi

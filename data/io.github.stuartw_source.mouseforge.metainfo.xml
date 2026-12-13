@@ -35,6 +35,18 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.4.0" date="2026-12-13">
+      <description>
+        <p>Sharing, accessibility and switch health:</p>
+        <ul>
+          <li>Share profiles as a short code or link, and install ready-made ones from the profile library</li>
+          <li>Sensitivity calculator: eDPI, cm per 360 degrees and the same feel in another game</li>
+          <li>Accessibility: click lock, dwell click and a toggle precision mode</li>
+          <li>Switch health: click tests are kept, with a warning when a switch starts to double-click</li>
+          <li>Left/right-handed toggle in the tray, mouse nicknames, and a profile to load when a mouse connects</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-13">
       <description>
         <p>Games, chords, macros and battery life:</p>

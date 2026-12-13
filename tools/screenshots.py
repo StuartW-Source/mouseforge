@@ -376,7 +376,28 @@ def main():
         pump(app)
         t.grab().save(str(OUT / "tester-clicks.png"))
         print("wrote", OUT / "tester.png", OUT / "tester-clicks.png")
+        # switch health: a few weeks of saved click tests, the left switch starting to go
+        from mouseforge import switch_health
+        with t.clicks_lock:
+            t.clicks.reset()   # this demo's clicks aren't saved on close
+        day, start = 86400, time.time() - 63 * 86400
+        for i, (left, bad) in enumerate([(160, 0), (140, 0), (150, 1), (130, 4)]):
+            switch_health.record(w.ctx.mouse.id, {0x110: {"clicks": left, "chatter": bad, "min_gap": 0.012},
+                                                  0x111: {"clicks": 60, "chatter": 0, "min_gap": None}},
+                                 60, now=start + i * 21 * day)
+        t._refresh_history()
+        t.findChild(QTabWidget).setCurrentIndex(3)
+        pump(app)
+        t.grab().save(str(OUT / "switch-health.png")); print("wrote", OUT / "switch-health.png")
         t.done(0)
+
+        # sensitivity calculator
+        from mouseforge.gui.sens_dialog import SensDialog
+        sd = SensDialog(w, 800, 1.0, {"cs2", "apex"})
+        sd.game.setCurrentIndex(sd.game.findData("cs2")); sd.sens.setValue(1.2)
+        sd.to_game.setCurrentIndex(sd.to_game.findData("valorant"))
+        sd.show(); sd.adjustSize(); pump(app)
+        sd.grab().save(str(OUT / "sens-calc.png")); print("wrote", OUT / "sens-calc.png"); sd.close()
 
         # setup check
         def grab_dialog():

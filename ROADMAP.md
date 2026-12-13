@@ -50,7 +50,8 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Shipped
 
-- [x] Unreleased: share codes, link import and the profile library; sensitivity calculator; left/right-handed toggle; click lock, dwell click and precision toggle; switch-health history
+- [x] 1.4.0: share codes, link import and the profile library; sensitivity calculator; left/right-handed toggle;
+      click lock, dwell click and precision toggle; switch-health history; mouse nicknames; a profile on connect
 - [x] 1.3.0: battery history and time left, macro recorder, game-aware profiles, chorded buttons
 - [x] 1.2.0: on-screen display (incl. the mouse's own DPI button), per-app button overrides, gestures, tap vs hold
 - [x] 1.1.0: any button on any mouse (buttons 9+, MMO keyboard-interface buttons, Detect a button),

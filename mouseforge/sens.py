@@ -55,6 +55,11 @@ def edpi(dpi: float, sens: float) -> float:
     return dpi * sens
 
 
+def edpi_text(dpi: float, sens: float) -> str:
+    """eDPI as people quote it: a whole number."""
+    return str(round(edpi(dpi, sens)))
+
+
 def cm_per_360(dpi: float, sens: float, yaw: float) -> float:
     if dpi <= 0 or sens <= 0 or yaw <= 0:
         raise ValueError("DPI, sensitivity and yaw must be above zero")

@@ -29,7 +29,8 @@ in the app) to see exactly what works on your machine.
 | <img src="docs/screenshots/buttons-app.png" alt="Per-app button overrides for Firefox" width="420"><br>**In an app:** a few buttons do something else in one app | <img src="docs/screenshots/gesture-dialog.png" alt="Gesture editor with desktop shortcuts" width="420"><br>**Gestures:** hold a button and swipe |
 | <img src="docs/screenshots/taphold-dialog.png" alt="Tap and hold actions on one button" width="420"><br>**Tap vs hold:** two actions on one button | <img src="docs/screenshots/chord-dialog.png" alt="Back and forward together set to play/pause" width="420"><br>**Chords:** two buttons together do something else |
 | <img src="docs/screenshots/record-macro.png" alt="Macro recorder with recorded steps" width="420"><br>**Macro recorder:** do it once, get the steps | <img src="docs/screenshots/battery-history.png" alt="Seven-day battery graph with time left" width="420"><br>**Battery history:** a week at a glance and the time left |
-| <img src="docs/screenshots/setup-check.png" alt="Setup check listing what works" width="420"><br>**Setup check:** what works, and how to fix what doesn't | |
+| <img src="docs/screenshots/setup-check.png" alt="Setup check listing what works" width="420"><br>**Setup check:** what works, and how to fix what doesn't | <img src="docs/screenshots/sens-calc.png" alt="Sensitivity calculator converting CS2 to Valorant" width="420"><br>**Sensitivity calculator:** eDPI, cm/360 and the same feel in another game |
+| <img src="docs/screenshots/switch-health.png" alt="Click tests over time with the left switch wearing out" width="420"><br>**Switch health:** spot a switch starting to double-click | |
 
 ## What works with which mouse
 
