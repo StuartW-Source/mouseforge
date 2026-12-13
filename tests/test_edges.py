@@ -166,4 +166,20 @@ t2 = A.Tray(w2); t2.rebuild(); t2.cycle(); t2.update_battery(); app.processEvent
 check("tray with no mouse doesn't crash", True)
 w2.show_tester(); w2.save_profile(); w2.apply(); app.processEvents()
 check("buttons that need a mouse are harmless without one", True)
+
+# Python <= 3.12's argparse leaves optional positionals empty when an option comes first
+# (`rules add --steam silksong RL`) and reports their values as unrecognized: the CLI puts them back.
+from mouseforge import cli as _cli  # noqa: E402
+_p = _cli.build_parser()
+_a = _p.parse_args(["rules", "add", "--steam"])           # what old Python ends up with...
+_rest = _cli._fill_positionals(_p, _a, ["silksong", "RL"])  # ...plus these as "unrecognized"
+check("old-Python CLI: positionals after an option are put back",
+      _rest == [] and _a.pattern == "silksong" and _a.profile == "RL" and _a.steam, vars(_a))
+_a = _p.parse_args(["hand", "--notify"])
+check("old-Python CLI: a positional with a default and choices", _cli._fill_positionals(_p, _a, ["left"]) == []
+      and _a.op == "left" and _a.notify)
+_a = _p.parse_args(["sens", "--dpi", "800", "cs2"])
+check("old-Python CLI: typed values are converted", _cli._fill_positionals(_p, _a, ["1.5"]) == [] and _a.sens == 1.5)
+_a = _p.parse_args(["hand", "--notify"])
+check("old-Python CLI: real leftovers stay unrecognized", _cli._fill_positionals(_p, _a, ["left", "extra"]) == ["extra"])
 check.finish()

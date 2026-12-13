@@ -1096,9 +1096,45 @@ def main(argv=None):
         return 0
 
 
+def _fill_positionals(p, args, extras: list[str]) -> list[str]:
+    """Python 3.12 and older leave a command's optional positionals empty when an option comes before
+    them (`rules add --steam silksong RL`) and call their values unrecognized. Put them back in order;
+    returns what's really left over."""
+    import argparse
+    sub = next((a for a in p._actions if isinstance(a, argparse._SubParsersAction)), None)
+    sp = sub.choices.get(getattr(args, "cmd", None)) if sub else None
+    rest = list(extras)
+    if sp is None:
+        return rest
+    for a in sp._actions:
+        if a.option_strings or not rest or rest[0].startswith("-") or a.dest == argparse.SUPPRESS:
+            continue
+        cur = getattr(args, a.dest, None)
+        conv = a.type or (lambda v: v)
+        if a.nargs == "?" and cur == a.default:
+            vals = [rest.pop(0)]
+        elif a.nargs == "*" and not cur:
+            vals, rest = list(rest), []
+        else:
+            continue
+        try:
+            vals = [conv(v) for v in vals]
+        except (TypeError, ValueError):
+            sp.error(f"argument {a.dest}: invalid value: {vals[0]!r}")
+        for v in vals:
+            if a.choices is not None and v not in a.choices:
+                sp.error(f"argument {a.dest}: invalid choice: {v!r} (choose from {', '.join(map(str, a.choices))})")
+        setattr(args, a.dest, vals[0] if a.nargs == "?" else vals)
+    return rest
+
+
 def _main(argv=None):
     p = build_parser()
-    args = p.parse_args(argv)
+    args, extras = p.parse_known_args(argv)
+    if extras:
+        extras = _fill_positionals(p, args, extras)
+        if extras:
+            p.error("unrecognized arguments: " + " ".join(extras))
     if not getattr(args, "fn", None):
         import os
         graphical = os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")
