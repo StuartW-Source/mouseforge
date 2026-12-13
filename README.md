@@ -178,6 +178,26 @@ mouseforge autostart on                                  # optional: tray icon a
 Unplug and replug your mouse (or its receiver) once so the new device permissions apply. If
 `id -nG` doesn't list `input`, add yourself with `sudo usermod -aG input $USER` and log out and back in.
 
+### Ubuntu, Debian, Linux Mint, Pop!_OS (.deb)
+For Ubuntu 24.04 or newer, Debian 13 or newer, and distributions based on them. Download
+`mouseforge_<version>_all.deb` from the [latest release](https://github.com/StuartW-Source/mouseforge/releases/latest), then:
+```bash
+sudo apt install ./mouseforge_*_all.deb
+```
+### Fedora (.rpm)
+Download `mouseforge-<version>.noarch.rpm` from the [latest release](https://github.com/StuartW-Source/mouseforge/releases/latest), then:
+```bash
+sudo dnf install ./mouseforge-*.noarch.rpm
+```
+### After installing a .deb or .rpm
+As your normal user:
+```bash
+systemctl --user enable --now mouseforge-remap.service   # button remaps and per-app profiles
+mouseforge autostart on                                  # optional: tray icon at login
+```
+Unplug and replug your mouse (or its receiver) once so the new device permissions apply, and run
+**Setup check** (or `mouseforge doctor`) to see what works on your machine.
+
 ### From source (any distribution)
 
 Needs Python 3.10+, PyQt6 (with Qt's SVG module), python-evdev and PyGObject.
@@ -391,6 +411,9 @@ mouseforge/
   gui/                  window, theme, sidebar, dialogs, tester, tray, battery
 data/                   systemd user unit, udev rule, desktop entry, AppStream metadata
 packaging/aur/          PKGBUILDs for mouseforge and mouseforge-git
+packaging/debian/       Debian/Ubuntu packaging (copied to debian/ when building)
+packaging/fedora/       Fedora RPM spec; .copr/Makefile builds it on Fedora COPR
+.github/workflows/packages.yml   builds, install-tests and attaches the .deb and .rpm to releases
 tests/                  test suites (run_all.sh) and fakes
 tools/                  screenshot generator, fake OpenRazer daemon
 ```

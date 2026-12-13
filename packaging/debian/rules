@@ -1,0 +1,22 @@
+#!/usr/bin/make -f
+# The Python files are copied as they are: no build step, so any setuptools works.
+PKG := debian/mouseforge
+PY := $(PKG)/usr/lib/python3/dist-packages
+
+%:
+	dh $@ --with python3
+
+override_dh_auto_configure override_dh_auto_build override_dh_auto_test override_dh_auto_clean:
+
+override_dh_auto_install:
+	install -d $(PY)
+	cp -r mouseforge $(PY)/
+	find $(PY) -name __pycache__ -prune -exec rm -rf {} +
+	install -Dm755 packaging/mouseforge-launcher $(PKG)/usr/bin/mouseforge
+	install -Dm644 data/mouseforge-remap.service $(PKG)/usr/lib/systemd/user/mouseforge-remap.service
+	install -Dm644 data/70-mouseforge.rules $(PKG)/usr/lib/udev/rules.d/70-mouseforge.rules
+	install -Dm644 data/mouseforge.desktop $(PKG)/usr/share/applications/mouseforge.desktop
+	install -Dm644 mouseforge/gui/mouseforge.svg $(PKG)/usr/share/icons/hicolor/scalable/apps/mouseforge.svg
+	install -Dm644 data/io.github.stuartw_source.mouseforge.metainfo.xml \
+		$(PKG)/usr/share/metainfo/io.github.stuartw_source.mouseforge.metainfo.xml
+	install -Dm644 README.md $(PKG)/usr/share/doc/mouseforge/README.md

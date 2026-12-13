@@ -1,0 +1,7 @@
+#!/usr/bin/python3
+# MouseForge launcher for distribution packages (the Python files live in the system's site-packages).
+import sys
+
+from mouseforge.cli import main
+
+sys.exit(main())

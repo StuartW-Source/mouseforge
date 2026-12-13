@@ -1,0 +1,107 @@
+name: packages
+
+# Builds the Ubuntu/Debian .deb and the Fedora .rpm, installs each on a clean system, runs the test
+# suites against the installed copy, and attaches both to the GitHub release of a version tag.
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: ["packaging/**", ".copr/**", ".github/workflows/packages.yml"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Also attach the packages to this release (e.g. v1.4.0); built from the chosen branch"
+        required: false
+
+permissions:
+  contents: write
+
+env:
+  # suites that don't need /dev/uinput or real mice
+  SUITES: >-
+    test_desktops test_osd test_appbuttons test_battery_history test_recorder test_steam test_chords
+    test_sharing test_sens test_hand test_access test_switch_health test_mouse_names test_gui test_edges
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends debhelper dh-python python3-all
+      - name: Build the .deb
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' mouseforge/__init__.py)
+          cp -r packaging/debian debian
+          sed -e "s/@VERSION@/$version/" -e "s/@DATE@/$(date -R)/" debian/changelog.in > debian/changelog
+          rm debian/changelog.in
+          dpkg-buildpackage -us -uc -b
+          mkdir dist && mv ../mouseforge_*_all.deb dist/
+          dpkg-deb --info dist/*.deb
+      - name: Install it on a clean system
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          mouseforge --version
+          test -f /usr/lib/systemd/user/mouseforge-remap.service
+          test -f /usr/lib/udev/rules.d/70-mouseforge.rules
+      - name: Test suites against the installed package
+        env: { QT_QPA_PLATFORM: offscreen, MF_TEST_INSTALLED: "1", CI: "true" }
+        run: |
+          sudo apt-get install -y --no-install-recommends dbus dbus-x11 xauth || true
+          cd tests && failed=""
+          for t in $SUITES; do
+            echo "::group::$t"; dbus-run-session -- python3 -u "$t.py" || failed="$failed $t"; echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: deb, path: dist/*.deb }
+
+  rpm:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - name: Build tools
+        run: dnf -y install git make rpm-build rpmdevtools python3-devel systemd-rpm-macros desktop-file-utils libappstream-glib
+      - uses: actions/checkout@v4
+      - name: Spec version matches the app
+        run: |
+          app=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' mouseforge/__init__.py)
+          spec=$(rpmspec -q --qf '%{version}\n' --srpm packaging/fedora/mouseforge.spec)
+          [ "$app" = "$spec" ] || { echo "::error::spec says $spec, app says $app"; exit 1; }
+      - name: Build the source and binary RPM (as COPR does)
+        run: |
+          mkdir -p dist
+          make -f .copr/Makefile srpm outdir=$PWD/dist
+          rpmbuild --rebuild dist/*.src.rpm --define "_rpmdir $PWD/dist"
+          find dist -name '*.rpm'
+      - name: Install it on a clean system
+        run: |
+          dnf -y install dist/noarch/*.rpm
+          mouseforge --version
+      - name: Test suites against the installed package
+        env: { QT_QPA_PLATFORM: offscreen, MF_TEST_INSTALLED: "1", CI: "true" }
+        run: |
+          dnf -y install dbus-daemon dbus-tools || true
+          cd tests && failed=""
+          for t in $SUITES; do
+            echo "::group::$t"; dbus-run-session -- python3 -u "$t.py" || failed="$failed $t"; echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with: { name: rpm, path: "dist/noarch/*.rpm" }
+
+  release:
+    needs: [deb, rpm]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Attach to the release
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          tag="${{ inputs.tag || github.ref_name }}"
+          version=$(ls dist/*.deb | sed -n 's/.*mouseforge_\(.*\)_all.deb/\1/p')
+          [ "v$version" = "$tag" ] || { echo "::error::packages are $version, release is $tag"; exit 1; }
+          ls -l dist
+          gh release upload "$tag" dist/* --clobber --repo "${{ github.repository }}"

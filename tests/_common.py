@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+if not os.environ.get("MF_TEST_INSTALLED"):   # set it to test an installed package instead of this tree
+    sys.path.insert(0, str(ROOT))
 
 
 def isolate():

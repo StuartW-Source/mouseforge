@@ -1,0 +1,26 @@
+Source: mouseforge
+Section: utils
+Priority: optional
+Maintainer: StuartW-Source <173950430+StuartW-Source@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13), dh-python, python3
+Standards-Version: 4.6.2
+Homepage: https://github.com/StuartW-Source/mouseforge
+Rules-Requires-Root: no
+
+Package: mouseforge
+Architecture: all
+Depends: ${misc:Depends}, ${python3:Depends}, python3 (>= 3.10), python3-pyqt6, python3-evdev, python3-gi,
+ gir1.2-glib-2.0, qt6-svg-plugins, hicolor-icon-theme
+Recommends: libnotify-bin
+Suggests: ratbagd, solaar, openrazer-daemon
+Description: configure any mouse: DPI, polling rate, lighting, remapping and per-app profiles
+ MouseForge is one app for every mouse on Linux. It sets DPI stages, polling
+ rate and lighting through the right driver for your mouse (its own Glorious
+ driver, libratbag, OpenRazer, rivalcfg or Solaar), and pointer speed through
+ your desktop.
+ .
+ Its remap service works on any mouse and desktop: button remapping, macros,
+ a shift layer, gestures, tap vs hold, chords, per-app buttons, automatic
+ profile switching per app or Steam game, a sniper/precision mode, click lock
+ and dwell click. It also has a tray icon, an on-screen display, battery
+ history, a mouse tester and a sensitivity calculator.

@@ -1,0 +1,24 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    # let the logged-in user reach supported mice and /dev/uinput straight away
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm control --reload-rules 2>/dev/null || true
+        udevadm trigger --subsystem-match=misc --sysname-match=uinput 2>/dev/null || true
+        udevadm trigger --subsystem-match=hidraw 2>/dev/null || true
+    fi
+    if [ -z "$2" ]; then
+        cat <<'MSG'
+
+MouseForge: finish setting up as your normal user (not root):
+    systemctl --user enable --now mouseforge-remap.service   # button remaps, per-app profiles
+    mouseforge autostart on                                  # tray icon at login (optional)
+Run `mouseforge doctor` (or Setup check in the app) to see what works on your machine.
+
+MSG
+    else
+        echo "MouseForge updated: run 'systemctl --user restart mouseforge-remap.service' as your user."
+    fi
+fi
+#DEBHELPER#
+exit 0
