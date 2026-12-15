@@ -360,12 +360,10 @@ def main():
         dlg._refresh(); dlg._show_state()
         dlg.show(); dlg.adjustSize(); dlg.resize(max(dlg.width(), 560), dlg.height()); pump(app)
         dlg.grab().save(str(OUT / "record-macro.png")); print("wrote", OUT / "record-macro.png"); dlg.close()
-        tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]
         w.device_combo.setCurrentIndex(0); pump(app)
+        tabs = [w.tabs.tabText(i) for i in range(w.tabs.count())]   # each mouse has its own pages
         w.tabs.setCurrentIndex(tabs.index("Device")); pump(app)
-        w._refresh_battery_history(); w.battery_history.setVisible(True); pump(app)
-        w.battery_history.resize(760, w.battery_history.sizeHint().height()); pump(app)
-        w.battery_history.grab().save(str(OUT / "battery-history.png")); print("wrote", OUT / "battery-history.png")
+        w.grab().save(str(OUT / "device.png")); print("wrote", OUT / "device.png")
 
         if "--gif" in sys.argv:
             make_gif(app, w)

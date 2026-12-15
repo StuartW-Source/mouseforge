@@ -176,6 +176,7 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
 - "Connected by USB receiver · Battery 82% · Using the Glorious driver ✓" in sentences; problems as
   banners with a fix button (linking to Setup check).
 - A collapsed **Technical details** section holds the ids, nodes and paths shown today.
+- As built: one line per fact with ✓ or !, rather than one sentence; problems link to Setup check.
 
 ### 8. Visual macro editor (`gui/action_dialog.py`)
 

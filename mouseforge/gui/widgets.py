@@ -338,8 +338,9 @@ class MoreSection(QWidget):
 
     toggled = pyqtSignal(bool)
 
-    def __init__(self, names: list[str], opened=False):
+    def __init__(self, names: list[str], opened=False, title="More settings"):
         super().__init__()
+        self.title = title
         v = QVBoxLayout(self)
         v.setContentsMargins(0, 8, 0, 0)
         row = QHBoxLayout()
@@ -365,7 +366,7 @@ class MoreSection(QWidget):
         return self.head.isChecked()
 
     def _show(self, on: bool):
-        self.head.setText(("▾" if on else "▸") + "  More settings")
+        self.head.setText(("▾" if on else "▸") + "  " + self.title)
         self.names.setVisible(not on)
         self.body.setVisible(on)
 

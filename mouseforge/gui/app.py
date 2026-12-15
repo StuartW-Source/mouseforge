@@ -23,12 +23,11 @@ from .action_dialog import ActionDialog
 from .automation import AutomationTab
 from .buttons_view import ButtonsView, Entry
 from .battery import BatteryMonitor, badge_icon, describe as describe_battery, level_color
-from . import pointer_page, theme
+from . import device_page, pointer_page, theme
 from .nav import NavPages
 from .press_watch import PressWatch, outputs
 from .widgets import CapWidget, DpiStagesEditor, MoreSection, TwoLineLabel, form_grid
 
-DRIVERS = {"glorious-core2": "Glorious driver", "openrazer": "OpenRazer"}   # others go by their own name
 SERVICE = "mouseforge-remap.service"
 APPLY_DELAY = 400        # ms without another change before changes are applied
 UNDO_STEPS = 20
@@ -513,10 +512,11 @@ class MainWindow(QMainWindow):
         sa.setWidget(page)
         return sa, lay
 
-    def _more(self, page: str, scroll, lay, names: list[str]) -> QVBoxLayout:
-        """Add a "More settings" section to a page, open or closed as it was left; returns its layout."""
+    def _more(self, page: str, scroll, lay, names: list[str], title="More settings") -> QVBoxLayout:
+        """Add a "More settings" section, open or closed as it was left; returns its layout. `page` is the name
+        it's remembered by."""
         stored = settings.load()["ui"]["more_open"]
-        sec = self.more[page] = MoreSection(names, isinstance(stored, list) and page in stored)
+        sec = self.more[page] = MoreSection(names, isinstance(stored, list) and page in stored, title)
 
         def toggled(on):
             c = settings.load()
@@ -587,7 +587,9 @@ class MainWindow(QMainWindow):
             for p in hw.problems():
                 if razer_access and p == razer_access["message"]:
                     continue   # already explained by the group banner
-                self.banner_box.addWidget(_banner(f"<b>Hardware settings unavailable:</b> {p}", "error"))
+                b = _banner(f"<b>Hardware settings unavailable:</b> {html.escape(p)}{device_page.CHECK}", "error")
+                b.linkActivated.connect(lambda _: self.show_doctor())
+                self.banner_box.addWidget(b)
 
         hw_caps = hw.capabilities() if hw else []
         perf = [c for c in hw_caps if c.group == "performance"]
@@ -646,7 +648,7 @@ class MainWindow(QMainWindow):
         more_ptr = [c for c in ptr_caps if c.key not in used]
         more_motion = [c for c in motion.CAPS if c.key not in used and c.key not in motion.ACCESS]
         access = [c for c in motion.CAPS if c.key in motion.ACCESS]
-        state = remap_service_state()
+        state = self._service = remap_service_state()
         if self._main_motion and state != "active":
             what = " and ".join(c.label.lower() for c in self._main_motion).capitalize()
             lay.addWidget(_banner(f"The remap service is <b>{state}</b>. {what} can only be changed while it runs. "
@@ -809,26 +811,44 @@ class MainWindow(QMainWindow):
 
         # Info tab
         page, lay = self._scroll_page()
-        hwbox = QGroupBox("Technical details")
+        box = QGroupBox("Your mouse")
+        bl = QVBoxLayout(box)
+        self.device_summary = QLabel()
+        self.device_summary.setTextFormat(Qt.TextFormat.RichText)
+        self.device_summary.setWordWrap(True)
+        self.device_summary.linkActivated.connect(lambda _: self.show_doctor())
+        bl.addWidget(self.device_summary)
+        lay.addWidget(box)
+        hwbox = QGroupBox()
+        hwbox.setObjectName("untitled")
         hl = QVBoxLayout(hwbox)
         self.info_label = QLabel()
         self.info_label.setTextFormat(Qt.TextFormat.RichText)
         self.info_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.info_label.setWordWrap(True)
         hl.addWidget(self.info_label)
-        refresh = QPushButton(QIcon.fromTheme("view-refresh"), "Query device")
-        refresh.setToolTip("Read firmware version and battery from the mouse")
+        refresh = QPushButton(QIcon.fromTheme("view-refresh"), "Read from the mouse")
+        refresh.setToolTip("Ask the mouse for its firmware version and more")
         refresh.clicked.connect(lambda: self._fill_info(probe=True))
         hl.addWidget(refresh, 0, Qt.AlignmentFlag.AlignLeft)
-        lay.addWidget(hwbox)
         lay.addWidget(self._battery_history_box())
         lay.addWidget(self._battery_settings_box())
         lay.addWidget(self._startup_box())
         more = self._more("Device", page, lay, ["On-screen display", "Debug"])
         more.addWidget(self._osd_box())
         more.addWidget(self._debug_box())
+        self._more("Technical details", page, lay, ["Ids, device paths, drivers, firmware"],
+                   "Technical details").addWidget(hwbox)
         self.tabs.addTab(page, QIcon.fromTheme("help-about"), "Device")
         self._fill_info(probe=False)
+        self._fill_summary()
+
+    def _fill_summary(self):
+        from .. import battery_history as bh
+        hw, m = self.ctx.hardware, self.ctx.mouse
+        self.device_summary.setText(device_page.to_html(device_page.lines(
+            self.ctx, self.battery.levels.get(m.group), bh.describe_estimate(bh.estimate(bh.load(m.id, 7))),
+            self._service, hw.problems() if hw else [])))
 
     def _group_banner(self, access: dict) -> QWidget:
         """Razer mouse, but OpenRazer can't be used by this login session yet."""
@@ -1200,6 +1220,8 @@ class MainWindow(QMainWindow):
         else:
             self.battery_label.setVisible(False)
         self._refresh_battery_history()
+        if self.ctx:
+            self._fill_summary()
         if self.tray:
             self.tray.update_battery()
             self.tray.rebuild()
@@ -1207,13 +1229,13 @@ class MainWindow(QMainWindow):
     def _fill_info(self, probe: bool):
         m, hw = self.ctx.mouse, self.ctx.hardware
         rows = [("Name", m.name), ("Nickname", m.label if m.label != m.name else "-"), ("USB ID", m.id),
-                ("Connection", m.bus_name), ("Driver", DRIVERS.get(hw.name, hw.name) if hw else "no hardware driver"),
+                ("Connection", m.bus_name), ("Driver", device_page.DRIVERS.get(hw.name, hw.name) if hw else "no hardware driver"),
                 ("Serial / uniq", m.uniq or "-"),
                 ("Event nodes", ", ".join(f"{e.sysname}{' (pointer)' if e.is_pointer else ''}" for e in m.events)),
                 ("hidraw nodes", ", ".join(h["sysname"] for h in m.hidraws) or "-"),
                 ("Hardware backend", self.ctx.hardware.description if self.ctx.hardware else "none"),
                 ("Pointer backend", self.ctx.pointer.description if self.ctx.pointer else "none"),
-                ("Remap service", remap_service_state())]
+                ("Remap service", self._service)]
         if probe and self.ctx.hardware:
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
@@ -1585,8 +1607,12 @@ class MainWindow(QMainWindow):
                 "Pointer": "How fast the pointer and the wheel move",
                 "Buttons": "What every button and wheel direction does",
                 "Automation": "Switch profiles automatically per app",
-                "Device": "Hardware details, battery and debugging"}
+                "Device": "How your mouse is doing, and its battery"}
         self.page_sub.setText(subs.get(self.tabs.tabText(row), ""))
+        if self.tabs.tabText(row) == "Device":   # the service may have been started or stopped since
+            self._service = remap_service_state()
+            self._fill_info(probe=False)
+            self._fill_summary()
         self._watch_presses()
 
     def collect(self) -> dict:

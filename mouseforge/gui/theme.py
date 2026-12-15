@@ -128,6 +128,7 @@ QGroupBox {{ background: {c.card}; border: 1px solid {c.border}; border-radius: 
 QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left; left: 4px; top: 4px;
                     padding: 0 2px; color: {c.text}; font-size: 11pt; }}
 QGroupBox QLabel {{ font-weight: normal; }}
+QGroupBox#untitled {{ margin-top: 4px; }}
 
 /* navigation */
 QListWidget#nav {{ background: transparent; border: none; padding: 4px 0; }}
