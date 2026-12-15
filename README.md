@@ -25,7 +25,7 @@ in the app) to see exactly what works on your machine.
 | <img src="docs/screenshots/buttons.png" alt="A drawing of the mouse with what each button does" width="420"><br>**Buttons:** click a button on the drawing, or press it on your mouse, to remap it | <img src="docs/screenshots/automation.png" alt="Per-app profile rules" width="420"><br>**Automation:** switch profiles per app, window title or Steam game |
 | <img src="docs/screenshots/automation-picker.png" alt="List of presets, open apps and installed apps to pick from" width="320"><br>**Pick an app:** presets for games, what's open now, or anything installed | |
 | <img src="docs/screenshots/pointer.png" alt="Pointer speed, acceleration and scrolling" width="420"><br>**Pointer:** pointer and scroll speed; acceleration and more one click away | <img src="docs/screenshots/lighting.png" alt="Razer lighting controls" width="420"><br>**Lighting:** per-zone effects, colours and brightness (Razer via OpenRazer) |
-| <img src="docs/screenshots/buttons-shift.png" alt="Shift layer mappings" width="420"><br>**Shift layer:** a second set of mappings while a button is held | <img src="docs/screenshots/remap-dialog.png" alt="Macro editor set up for rapid-fire" width="420"><br>**Macros:** sequences, rapid-fire and toggles |
+| <img src="docs/screenshots/buttons-shift.png" alt="Shift layer mappings" width="420"><br>**Shift layer:** a second set of mappings while a button is held | <img src="docs/screenshots/remap-dialog.png" alt="Macro editor with a list of steps" width="420"><br>**Macros:** sequences, rapid-fire and toggles |
 | <img src="docs/screenshots/tester.png" alt="Mouse tester measuring 4000 Hz" width="420"><br>**Mouse tester:** the real polling rate, DPI accuracy… | <img src="docs/screenshots/tester-clicks.png" alt="Click test flagging a double click" width="420"><br>**…and worn switches that double-click** |
 | <img src="docs/screenshots/buttons-app.png" alt="Per-app button overrides for Firefox" width="420"><br>**In an app:** a few buttons do something else in one app | <img src="docs/screenshots/gesture-dialog.png" alt="Gesture editor with desktop shortcuts" width="420"><br>**Gestures:** hold a button and swipe |
 | <img src="docs/screenshots/taphold-dialog.png" alt="Tap and hold actions on one button" width="420"><br>**Tap vs hold:** two actions on one button | <img src="docs/screenshots/chord-dialog.png" alt="Back and forward together set to play/pause" width="420"><br>**Chords:** two buttons together do something else |
@@ -98,8 +98,9 @@ The sensitivity and scroll multipliers on the Pointer page work on every desktop
 On top of that:
 - **Sniper button:** hold it to slow the pointer (5–95%) for precise aiming. It works instantly on every
   desktop because the remap service scales the movement itself; the mouse's DPI isn't touched.
-- **Macros and rapid-fire:** sequences written as plain text, e.g. `ctrl+c, wait 50, click left,
-  hold shift, a, release shift`. Each macro runs once per press, repeats while held (rapid-fire), or
+- **Macros and rapid-fire:** a list of steps (click, press keys, hold, type text, wait) you drag into order,
+  or plain text, e.g.
+  `ctrl+c, wait 50, click left, hold shift, a, release shift`. Each macro runs once per press, repeats while held (rapid-fire), or
   toggles on and off. Presets are included, and stopping a macro always releases any keys it holds.
   Or **record** one: press Record, do the keys and clicks once, and press Esc. Timing is kept
   (or dropped, or set to a fixed gap), shortcuts like Ctrl+C become one step, and the steps stay

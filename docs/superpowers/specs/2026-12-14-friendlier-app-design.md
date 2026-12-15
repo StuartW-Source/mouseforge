@@ -185,6 +185,8 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
 - "Edit as text" switches to today's text box; both edit the same macro (parsed/printed with the
   existing `remap/actions.py` syntax, so the stored format doesn't change).
 
+- As built: Type text is stored as key presses for the user's keyboard layout (found with libxkbcommon).
+
 ### 9. First-run walkthrough (`gui/welcome.py` new)
 
 - Shown on first launch (no settings yet) and from Setup check. Skippable; never shown again once

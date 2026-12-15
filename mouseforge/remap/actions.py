@@ -194,7 +194,7 @@ def parse_macro(text: str) -> list[dict]:
         rest = rest.strip()
         if low.endswith("ms") and low[:-2].strip().isdigit():
             word, rest = "wait", low[:-2].strip()
-        if word in ("wait", "delay", "sleep"):
+        if word in ("wait", "delay", "sleep") and low != "sleep":   # alone, it's the Sleep key
             if not rest.removesuffix("ms").strip().isdigit():
                 raise ValueError(f"'{tok}': wait needs milliseconds, e.g. 'wait 50'")
             steps.append({"op": "wait", "ms": max(1, min(10000, int(rest.removesuffix("ms").strip())))})

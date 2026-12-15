@@ -320,11 +320,12 @@ def main():
         shoot("BreezeLight", "Pointer", "pointer")
         w = shoot("BreezeLight", "Lighting", "lighting", device=1)
 
-        # action dialog: a rapid-fire macro
+        # action dialog: a macro as a list of steps
+        from mouseforge.remap.actions import parse_macro
         QIcon.setThemeName("breeze")
         dlg = ActionDialog(w, "Left button (while shift is held)",
-                           {"type": "macro", "mode": "repeat", "steps": [{"op": "tap", "keys": ["BTN_LEFT"]},
-                                                                         {"op": "wait", "ms": 40}]},
+                           {"type": "macro", "mode": "once", "steps": parse_macro(
+                               "click left, wait 40, ctrl+a, h, e, l, l, o, wait 80, enter")},
                            ["Desktop", "Gaming", "Precision"], 5, in_layer=True)
         dlg.adjustSize()
         dlg.resize(max(dlg.width(), 560), dlg.height())

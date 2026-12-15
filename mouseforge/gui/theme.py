@@ -139,6 +139,9 @@ QListWidget#nav::item:selected {{ background: {c.accent_soft}; color: {c.text}; 
 /* buttons */
 QPushButton, QToolButton {{ background: {c.card}; border: 1px solid {c.border}; border-radius: 10px;
                             padding: 7px 14px; }}
+QPushButton#cross {{ padding: 7px 0; }}
+QLabel#handle {{ color: {c.muted}; }}
+QLabel#handle:focus {{ color: {c.accent}; }}
 QPushButton#more {{ background: transparent; border: none; padding: 7px 8px 7px 4px; font-weight: 600; text-align: left; }}
 QPushButton#more:focus {{ color: {c.accent}; }}
 QPushButton:hover, QToolButton:hover {{ background: {c.hover}; }}

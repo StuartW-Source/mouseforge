@@ -26,6 +26,7 @@ DEFAULTS = {
     },
     "ui": {
         "buttons_view": "mouse",  # Buttons page: mouse (drawing) | list (table)
+        "macro_view": "list",     # macro editor: list (steps) | text
         "more_open": [],          # pages whose "More settings" section is open
     },
     "debug": {

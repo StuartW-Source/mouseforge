@@ -9,7 +9,9 @@ from PyQt6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QF
                              QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QSpinBox, QStackedWidget, QVBoxLayout,
                              QWidget)
 
+from .. import settings
 from ..remap import actions
+from .macro_editor import MacroSteps
 
 
 class KeyRecorder(QLineEdit):
@@ -187,21 +189,35 @@ class ActionDialog(QDialog):
         for k, label in actions.MACRO_MODES:
             self.macro_mode.addItem(label, k)
         f.addRow("Mode", self.macro_mode)
+        self.steps = MacroSteps()
+        self.steps.changed.connect(self._check_macro)
         self.macro = QPlainTextEdit()
         self.macro.setPlaceholderText("ctrl+c, wait 50, click left, hold shift, a, release shift")
         self.macro.setFixedHeight(84)
         self.macro.textChanged.connect(self._check_macro)
-        f.addRow("Steps", self.macro)
+        both = QVBoxLayout()
+        both.addWidget(self.steps)
+        both.addWidget(self.macro)
+        f.addRow("Steps", both)
         self.macro_record = QPushButton("● Record…")
         self.macro_record.setToolTip("Do the keys and clicks once and MouseForge writes the steps")
         self.macro_record.clicked.connect(self._record_macro)
-        rec_row = QHBoxLayout(); rec_row.addWidget(self.macro_record); rec_row.addStretch(1)
+        self.macro_record.setAutoDefault(False)
+        self.macro_switch = QPushButton()
+        self.macro_switch.setAutoDefault(False)
+        self.macro_switch.clicked.connect(self._switch_macro_view)
+        rec_row = QHBoxLayout()
+        for b in (self.steps.add_btn, self.macro_record):
+            rec_row.addWidget(b)
+        rec_row.addStretch(1)
+        rec_row.addWidget(self.macro_switch)
         f.addRow("", rec_row)
         self.macro_info = QLabel()
         self.macro_info.setWordWrap(True)
         self.macro_info.setTextFormat(Qt.TextFormat.RichText)
         f.addRow(self.macro_info)   # full width
         page("macro", w)
+        self._show_macro_view("text" if settings.load()["ui"]["macro_view"] == "text" else "list")
         self._check_macro()
 
         page("layer", QLabel("While this button is held, the other buttons use their <b>shift layer</b> "
@@ -309,7 +325,7 @@ class ActionDialog(QDialog):
             self.sniper_toggle.setChecked(bool(a.get("toggle")))
         elif t == "macro":
             self._select(self.macro_mode, a.get("mode", "once"))
-            self.macro.setPlainText(actions.format_macro(a.get("steps", [])))
+            self._set_macro(a.get("steps", []))
         elif t == "gesture":
             self.gesture = {d: a[d] for d, _ in actions.GESTURE_DIRS if a.get(d)}
             self._show_gesture()
@@ -362,15 +378,43 @@ class ActionDialog(QDialog):
         if data:
             mode, text = data
             self._select(self.macro_mode, mode)
-            self.macro.setPlainText(text)
+            self._set_macro(actions.parse_macro(text))
 
     def _record_macro(self):
         from .macro_recorder import MacroRecordDialog
         dlg = MacroRecordDialog(self)
         if dlg.exec() and dlg.result_text():
-            self.macro.setPlainText(dlg.result_text())
+            self._set_macro(actions.parse_macro(dlg.result_text()))
+
+    def _set_macro(self, steps: list[dict]):
+        """Show these steps in both views."""
+        self.steps.set_steps(steps)
+        self.macro.setPlainText(actions.format_macro(steps))
+        self._check_macro()
+
+    def _show_macro_view(self, view: str):
+        self.macro_view = view
+        self.steps.setVisible(view == "list")
+        self.steps.add_btn.setVisible(view == "list")
+        self.macro.setVisible(view == "text")
+        self.macro_switch.setText("Edit as text" if view == "list" else "Edit as a list")
+
+    def _switch_macro_view(self):
+        steps = self._check_macro()
+        if steps is None and (self.steps.rows if self.macro_view == "list" else self.macro.toPlainText().strip()):
+            return   # unfinished or mistyped: the message says what, and switching would lose it
+        view = "text" if self.macro_view == "list" else "list"
+        self._show_macro_view(view)
+        self._set_macro(steps or [])
+        self._show_page("macro")
+        c = settings.load()
+        c["ui"]["macro_view"] = view
+        settings.save(c)
 
     def _check_macro(self):
+        """The steps in the view shown, or None (with a message) if there are none or something's wrong."""
+        if self.macro_view == "list":
+            return self._check_list()
         text = self.macro.toPlainText().strip()
         if not text:
             self.macro_info.setText("<small>Comma-separated steps: a key or shortcut (<code>ctrl+c</code>), "
@@ -382,9 +426,25 @@ class ActionDialog(QDialog):
         except ValueError as e:
             self.macro_info.setText(f"<span style='color:#da4453'>{html.escape(str(e))}</span>")
             return None
-        total = sum(st["ms"] for st in steps if st["op"] == "wait")
-        self.macro_info.setText(f"<small>✓ {len(steps)} step(s), {total} ms of waits per run.</small>")
+        self._macro_ok(steps)
         return steps
+
+    def _check_list(self):
+        try:
+            steps = self.steps.steps()
+        except ValueError as e:
+            self.macro_info.setText(f"<span style='color:#da4453'>{html.escape(str(e))}</span>")
+            return None
+        if not steps:
+            self.macro_info.setText("")
+            return None
+        self._macro_ok(steps, f" Text is typed for your keyboard layout ({html.escape(self.steps.layout_name[0])})."
+                       if self.steps.has_text() else "")
+        return steps
+
+    def _macro_ok(self, steps, extra=""):
+        total = sum(st["ms"] for st in steps if st["op"] == "wait")
+        self.macro_info.setText(f"<small>✓ {len(steps)} step(s), {total} ms of waits per run.{extra}</small>")
 
     def _accept(self):
         t = self.type.currentData()
