@@ -24,8 +24,9 @@ from .automation import AutomationTab
 from .battery import BatteryMonitor, badge_icon, describe as describe_battery, level_color
 from . import theme
 from .nav import NavPages
-from .widgets import CapWidget, DpiStagesEditor, form_grid
+from .widgets import CapWidget, DpiStagesEditor, TwoLineLabel, form_grid
 
+DRIVERS = {"glorious-core2": "Glorious driver", "openrazer": "OpenRazer"}   # others go by their own name
 SERVICE = "mouseforge-remap.service"
 APPLY_DELAY = 400        # ms without another change before changes are applied
 UNDO_STEPS = 20
@@ -133,9 +134,8 @@ class MainWindow(QMainWindow):
         cl = QVBoxLayout(card)
         cl.setContentsMargins(12, 10, 12, 12)
         cl.setSpacing(4)
-        self.device_name = QLabel("")
+        self.device_name = TwoLineLabel()
         self.device_name.setObjectName("deviceName")
-        self.device_name.setWordWrap(True)
         name_row = QHBoxLayout()
         name_row.setSpacing(4)
         name_row.addWidget(self.device_name, 1)
@@ -155,7 +155,7 @@ class MainWindow(QMainWindow):
         self.device_combo.currentIndexChanged.connect(self._device_changed)
         self.device_combo.setVisible(False)
         cl.addWidget(self.device_combo)
-        self.device_sub = QLabel()
+        self.device_sub = QLabel()   # only for "plug in a mouse"
         self.device_sub.setObjectName("hint")
         self.device_sub.setWordWrap(True)
         cl.addWidget(self.device_sub)
@@ -221,10 +221,16 @@ class MainWindow(QMainWindow):
         tcol.addWidget(self.page_title)
         self.page_sub = QLabel("")
         self.page_sub.setObjectName("muted")
+        self.page_sub.setWordWrap(True)   # in a narrow window
         tcol.addWidget(self.page_sub)
         head.addLayout(tcol, 1)
+        self.profile_label = QLabel("Profile:")
+        self.profile_label.setObjectName("muted")
+        head.addWidget(self.profile_label, 0, Qt.AlignmentFlag.AlignVCenter)
         self.profile_combo = QComboBox()
+        self.profile_label.setBuddy(self.profile_combo)
         self.profile_combo.setMinimumWidth(200)
+        self.profile_combo.setPlaceholderText("Choose a profile")
         self.profile_combo.setToolTip("Profile: picking one applies it")
         self.profile_combo.activated.connect(self._profile_selected)
         head.addWidget(self.profile_combo, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -375,8 +381,7 @@ class MainWindow(QMainWindow):
         self._last_sig = self._mice_sig(self.mice)
         self.device_combo.blockSignals(True)
         self.device_combo.clear()
-        for m in self.mice:
-            self.device_combo.addItem(m.label, m.group)
+        self._name_mice()
         idx = max(0, self.device_combo.findData(cur)) if cur else 0
         if self.mice:
             self.device_combo.setCurrentIndex(idx)
@@ -391,6 +396,9 @@ class MainWindow(QMainWindow):
             self.page_title.setText("")
             self.page_sub.setText("")
             self.device_sub.setText("Plug in a mouse, or press ⟳")
+            self.device_sub.setVisible(True)
+            self.device_combo.setVisible(False)
+            self.device_name.setToolTip("")
             self.device_name.setText("No mouse detected")
         for w in (self.profile_combo, self.btn_more, self.rename_btn):
             w.setEnabled(bool(self.mice))
@@ -400,6 +408,21 @@ class MainWindow(QMainWindow):
         self.battery.set_mice(self.mice)
         if self.tray:
             self.tray.rebuild()
+
+    def _name_mice(self):
+        """Fill the mouse drop-down, or rename what's in it. Short names, unless two mice share one."""
+        short = [m.short_label for m in self.mice]
+        for i, m in enumerate(self.mice):
+            text = short[i] if short.count(short[i]) == 1 else m.label
+            if i < self.device_combo.count():
+                self.device_combo.setItemText(i, text)
+            else:
+                self.device_combo.addItem(text, m.group)
+            self.device_combo.setItemData(i, m.name, Qt.ItemDataRole.ToolTipRole)
+
+    def _show_name(self, m):
+        self.device_name.setText(m.short_label)
+        self.device_name.setToolTip(m.name if m.short_label != m.name else "")
 
     def rename_mouse(self):
         if not self.ctx:
@@ -411,11 +434,8 @@ class MainWindow(QMainWindow):
         if not ok:
             return
         nick = nicknames.set_nickname(m.id, text)
-        for i, mm in enumerate(self.mice):
-            if mm.id == m.id:
-                self.device_combo.setItemText(i, mm.label)
-        self.device_name.setText(m.label)
-        self.device_name.setToolTip(m.name if nick else "")
+        self._name_mice()
+        self._show_name(m)
         self.say(f"{m.name}: nickname {repr(nick) if nick else 'cleared'}")
         if getattr(self, "info_label", None) is not None:
             try:
@@ -436,16 +456,9 @@ class MainWindow(QMainWindow):
         self._retry_timer.stop()
         missed = m.id in self._unsent
         error = self._send(self.ctx, {}) if missed else ""
-        hw = self.ctx.hardware
-        self.device_name.setText(m.label)
-        self.device_name.setToolTip(m.name if m.label != m.name else "")
+        self._show_name(m)
         self.device_combo.setVisible(len(self.mice) > 1)
-        driver = {"glorious-core2": "Glorious driver", "openrazer": "OpenRazer", "libratbag": "libratbag",
-                  "rivalcfg": "rivalcfg"}.get(hw.name, hw.name) if hw else "no hardware driver"
-        self.device_sub.setText(f"{m.id} · {m.bus_name} · {driver}")
-        self.device_sub.setToolTip(
-            f"Hardware: {hw.description if hw else 'not configurable'}\n"
-            f"Pointer: {self.ctx.pointer.description if self.ctx.pointer else 'unsupported desktop'}")
+        self.device_sub.setVisible(False)
         self._build_tabs()
         self._refresh_profiles()
         self.load_current()
@@ -720,7 +733,7 @@ class MainWindow(QMainWindow):
 
         # Info tab
         page, lay = self._scroll_page()
-        hwbox = QGroupBox("Hardware")
+        hwbox = QGroupBox("Technical details")
         hl = QVBoxLayout(hwbox)
         self.info_label = QLabel()
         self.info_label.setTextFormat(Qt.TextFormat.RichText)
@@ -1099,8 +1112,10 @@ class MainWindow(QMainWindow):
             self.tray.rebuild()
 
     def _fill_info(self, probe: bool):
-        m = self.ctx.mouse
-        rows = [("Name", m.name), ("Nickname", m.label if m.label != m.name else "-"), ("USB ID", m.id), ("Bus", m.bus_name), ("Serial / uniq", m.uniq or "-"),
+        m, hw = self.ctx.mouse, self.ctx.hardware
+        rows = [("Name", m.name), ("Nickname", m.label if m.label != m.name else "-"), ("USB ID", m.id),
+                ("Connection", m.bus_name), ("Driver", DRIVERS.get(hw.name, hw.name) if hw else "no hardware driver"),
+                ("Serial / uniq", m.uniq or "-"),
                 ("Event nodes", ", ".join(f"{e.sysname}{' (pointer)' if e.is_pointer else ''}" for e in m.events)),
                 ("hidraw nodes", ", ".join(h["sysname"] for h in m.hidraws) or "-"),
                 ("Hardware backend", self.ctx.hardware.description if self.ctx.hardware else "none"),
@@ -1673,16 +1688,17 @@ class MainWindow(QMainWindow):
         if not names:
             self.profile_combo.addItem("No profiles yet", None)
         for n in names:
-            self.profile_combo.addItem(("★ " if active and n.lower() == active.lower() else "") + n, n)
-        if active:
-            i = self.profile_combo.findData(active)
-            if i >= 0:
-                self.profile_combo.setCurrentIndex(i)
+            self.profile_combo.addItem(n, n)
+        if names:   # none in use: show "Choose a profile" rather than claim the first one is
+            self.profile_combo.setCurrentIndex(next((i for i, n in enumerate(names)
+                                                     if n.lower() == (active or "").lower()), -1))
         self.profile_combo.blockSignals(False)
-        has = bool(names)
+        has = bool(self.profile_combo.currentData())
         for b in (self.btn_rename, self.btn_delete, self.act_dup, self.act_export, self.act_share):
             b.setEnabled(has)
-        self.profile_pill.setText(f"● {active}" if active else "No profile")
+        self.profile_pill.setText(self.profile_pill.fontMetrics().elidedText(
+            f"● {active}", Qt.TextElideMode.ElideRight, 120) if active else "No profile")
+        self.profile_pill.setToolTip(f"Profile in use: {active}" if active else "No profile in use")
         if self.tray:
             self.tray.rebuild()
 

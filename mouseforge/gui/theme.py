@@ -115,7 +115,7 @@ QFrame#sidebar {{ background: {c.sidebar}; border: none; border-right: 1px solid
 QFrame#content, QStackedWidget#pages, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {c.bg}; }}
 QFrame#deviceCard {{ background: {c.card}; border: 1px solid {c.border}; border-radius: 14px; }}
 QLabel#brand {{ font-size: 13pt; font-weight: 700; }}
-QLabel#deviceName {{ font-size: 11pt; font-weight: 700; }}
+QLabel#deviceName {{ font-size: 13pt; font-weight: 700; }}
 QLabel#pageTitle {{ font-size: 18pt; font-weight: 700; }}
 QLabel#muted, QLabel#hint {{ color: {c.muted}; }}
 QLabel#hint {{ font-size: 9pt; }}

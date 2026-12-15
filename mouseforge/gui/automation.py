@@ -82,8 +82,8 @@ class AutomationTab(QWidget):
         self.table.setHorizontalHeaderLabels(["When", "Is", "Use profile", ""])
         self.table.verticalHeader().setVisible(False)
         hh = self.table.horizontalHeader()
-        for col, mode, width in ((0, QHeaderView.ResizeMode.Fixed, 185), (1, QHeaderView.ResizeMode.Stretch, 0),
-                                 (2, QHeaderView.ResizeMode.Fixed, 160), (REMOVE, QHeaderView.ResizeMode.Fixed, 52)):
+        for col, mode, width in ((0, QHeaderView.ResizeMode.Fixed, 165), (1, QHeaderView.ResizeMode.Stretch, 0),
+                                 (2, QHeaderView.ResizeMode.Fixed, 145), (REMOVE, QHeaderView.ResizeMode.Fixed, 52)):
             hh.setSectionResizeMode(col, mode)
             if width:
                 hh.resizeSection(col, width)
@@ -145,7 +145,7 @@ class AutomationTab(QWidget):
     def _update_status(self):
         msgs = []
         if not self.names:
-            msgs.append("Save at least two profiles first (profile bar above), then add rules that pick between them.")
+            msgs.append("Make at least two profiles first (⋯ → Save as new profile, above), then add rules that pick between them.")
         if getattr(self, "_service_state", "active") != "active":
             msgs.append("<b>The MouseForge service isn't running</b>, and it's what watches the focused window. "
                         "Start it: <code>systemctl --user enable --now mouseforge-remap.service</code>")

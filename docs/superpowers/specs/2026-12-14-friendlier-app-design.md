@@ -132,6 +132,8 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
 - Sidebar card: nickname, else a short name (the model name with connection/edition suffixes trimmed,
   e.g. "Model D 2 PRO"), in large text on at most two lines; then the battery pill and profile pill.
   The pencil (rename) stays. The mouse dropdown shows only with two or more mice.
+- With no profile in use the switcher says "Choose a profile". Two mice with the same short name show their
+  full names in the dropdown.
 - `258a:2036 · USB · Glorious driver` moves to the Device page's Technical details.
 
 ### 4. Buttons page as a mouse (`gui/buttons_view.py` new)

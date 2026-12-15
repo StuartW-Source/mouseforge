@@ -23,6 +23,15 @@ check("cleared", other.label == "Other Mouse" and other.id not in nicknames.load
 check("-d finds a mouse by nickname", devices.find("desk mouse", [other, m]) is m and devices.find("desk", [other, m]) is m
       and devices.find("other", [other, m]) is other)
 
+for full, short in (("Glorious Model D 2 PRO - 4K/8KHz Edition", "Model D 2 PRO"), ("Razer DeathAdder V2", "DeathAdder V2"),
+                    ("Logitech G502 HERO Gaming Mouse", "G502 HERO"), ("SteelSeries Rival 3 (Wireless)", "Rival 3"),
+                    ("Logitech MX Master 3S", "MX Master 3S"), ("Razer Razer Viper Wireless", "Viper"),
+                    # nothing useful would be left: keep what says what it is
+                    ("Logitech USB Receiver", "Logitech USB Receiver"), ("Logitech Wireless Mouse", "Logitech Wireless Mouse"),
+                    ("USB Optical Mouse", "USB Optical Mouse"), ("Mouse", "Mouse"), ("Razer", "Razer"), ("", "")):
+    check(f"short name of '{full}'", nicknames.short_name(full) == short, nicknames.short_name(full))
+check("nickname wins over the short name", m.short_label == "Desk mouse" and other.short_label == "Other")
+
 from mouseforge import cli  # noqa: E402
 
 cli._pick = lambda args: m

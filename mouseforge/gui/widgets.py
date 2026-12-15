@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QColor
+from PyQt6.QtGui import QColor, QTextLayout, QTextOption
 from PyQt6.QtWidgets import (QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QGridLayout,
                              QHBoxLayout, QLabel, QPushButton, QRadioButton, QSlider, QSpinBox, QToolButton,
-                             QVBoxLayout, QWidget)
+                             QSizePolicy, QVBoxLayout, QWidget)
 
 
 class _WheelGuard(QObject):
@@ -29,6 +29,50 @@ def guard_wheel(w):
         _guard = _WheelGuard()
     w.setFocusPolicy(Qt.FocusPolicy.StrongFocus)   # the default also takes focus from the wheel itself
     w.installEventFilter(_guard)
+
+
+class TwoLineLabel(QLabel):
+    """Text on at most two lines; what doesn't fit ends in "…"."""
+
+    def __init__(self, text=""):
+        super().__init__()
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setWordWrap(True)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)   # never widens its parent
+        self.full = ""
+        self.setText(text)
+
+    def setText(self, text: str):
+        self.full = text
+        self._fit()
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._fit()
+
+    def _lines(self, text: str) -> list[str]:
+        lay = QTextLayout(text, self.font())
+        opt = QTextOption()
+        opt.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        lay.setTextOption(opt)
+        out = []
+        lay.beginLayout()
+        while (line := lay.createLine()).isValid():
+            line.setLineWidth(max(40, self.contentsRect().width()))
+            out.append(text[line.textStart():line.textStart() + line.textLength()].strip())
+        lay.endLayout()
+        return out
+
+    def _fit(self):
+        self.ensurePolished()   # the stylesheet's font
+        lines = self._lines(self.full)
+        if len(lines) > 2:
+            rest = self.full[self.full.index(lines[1], len(lines[0])):]
+            lines = [lines[0], self.fontMetrics().elidedText(rest, Qt.TextElideMode.ElideRight,
+                                                             max(40, self.contentsRect().width()))]
+        text = "\n".join(lines)
+        if text != self.text():
+            super().setText(text)
 
 
 class ColorButton(QToolButton):

@@ -222,6 +222,12 @@ class Mouse:
             return self.name
 
     @property
+    def short_label(self) -> str:
+        """For tight spots: its nickname, else the model without maker and edition."""
+        from . import nicknames
+        return self.label if self.label != self.name else nicknames.short_name(self.name)
+
+    @property
     def bus_name(self) -> str:
         return BUS_NAMES.get(self.bus, f"bus {self.bus:#x}")
 

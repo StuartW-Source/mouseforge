@@ -132,6 +132,26 @@ w.show(); app.processEvents()
 check("window builds for a mouse with no drivers", w.tabs.count() >= 3)
 w.save_profile_as(); app.processEvents()
 check("Save as creates and activates the profile", profiles.get_active(fake.id) == "Gaming")
+check("switcher: labelled, no star", w.profile_label.text() == "Profile:" and w.profile_combo.currentText() == "Gaming")
+check("one mouse: no mouse dropdown", not w.device_combo.isVisible())
+profiles.set_active(fake.id, None); w._refresh_profiles()
+check("no profile in use: the switcher doesn't claim one", w.profile_combo.currentData() is None and
+      not w.btn_delete.isEnabled() and w.profile_combo.isEnabled(), w.profile_combo.currentText())
+profiles.set_active(fake.id, "gaming"); w._refresh_profiles()
+check("the profile in use is found whatever its capitals", w.profile_combo.currentText() == "Gaming")
+profiles.set_active(fake.id, "Gaming"); w._refresh_profiles()
+w.device_name.setText("An extremely long nickname for a mouse!! " * 3); app.processEvents()
+check("a long name stays on two lines", w.device_name.text().endswith("…") and
+      w.device_name.height() <= 2 * w.device_name.fontMetrics().lineSpacing() + 4, w.device_name.text())
+w.device_name.setText("x" * 40); app.processEvents()
+check("...also without spaces", w.device_name.text().endswith("…"), w.device_name.text())
+twin = devices.Mouse(vendor=0x1234, product=0xABCE, name="Edge test mouse - Wired", bus=3, group="edge2")
+devices.detect = lambda include_keyboards=False: [fake, twin]
+w.rescan(); app.processEvents()
+check("two mice with the same short name are told apart", w.device_combo.isVisible() and
+      [w.device_combo.itemText(i) for i in range(2)] == [fake.name, twin.name])
+devices.detect = lambda include_keyboards=False: [fake]
+w.rescan(); app.processEvents()
 answers["text"] = ("Gaming copy", True)
 w.duplicate_profile(); app.processEvents()
 check("Duplicate", "Gaming copy" in profiles.list_profiles(fake.id))
