@@ -417,6 +417,16 @@ def main():
         sd.show(); sd.adjustSize(); pump(app)
         sd.grab().save(str(OUT / "sens-calc.png")); print("wrote", OUT / "sens-calc.png"); sd.close()
 
+        # first-run walkthrough: the starter profiles
+        from mouseforge.gui.welcome import Welcome
+        wd = Welcome(w)
+        wd.show()
+        for _ in range(3):
+            wd.next.click()
+        wd.list.setCurrentRow(1)
+        pump(app)
+        wd.grab().save(str(OUT / "welcome.png")); print("wrote", OUT / "welcome.png"); wd.reject()
+
         # setup check
         def grab_dialog():
             ds = [d for d in app.topLevelWidgets() if isinstance(d, QDialog) and d.isVisible()]

@@ -139,6 +139,9 @@ QListWidget#nav::item:selected {{ background: {c.accent_soft}; color: {c.text}; 
 /* buttons */
 QPushButton, QToolButton {{ background: {c.card}; border: 1px solid {c.border}; border-radius: 10px;
                             padding: 7px 14px; }}
+QListWidget#choices {{ background: transparent; border: none; outline: none; }}
+QListWidget#choices::item {{ background: {c.card}; color: {c.text}; border: 1px solid {c.border}; border-radius: 8px; padding: 7px 10px; }}
+QListWidget#choices::item:selected {{ border: 2px solid {c.accent}; padding: 6px 9px; }}
 QPushButton#cross {{ padding: 7px 0; }}
 QLabel#handle {{ color: {c.muted}; }}
 QLabel#handle:focus {{ color: {c.accent}; }}

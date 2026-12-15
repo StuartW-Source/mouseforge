@@ -26,6 +26,7 @@ DEFAULTS = {
     },
     "ui": {
         "buttons_view": "mouse",  # Buttons page: mouse (drawing) | list (table)
+        "welcomed": False,        # the first-run walkthrough was finished or skipped
         "macro_view": "list",     # macro editor: list (steps) | text
         "more_open": [],          # pages whose "More settings" section is open
     },

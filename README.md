@@ -31,7 +31,7 @@ in the app) to see exactly what works on your machine.
 | <img src="docs/screenshots/taphold-dialog.png" alt="Tap and hold actions on one button" width="420"><br>**Tap vs hold:** two actions on one button | <img src="docs/screenshots/chord-dialog.png" alt="Back and forward together set to play/pause" width="420"><br>**Chords:** two buttons together do something else |
 | <img src="docs/screenshots/record-macro.png" alt="Macro recorder with recorded steps" width="420"><br>**Macro recorder:** do it once, get the steps | <img src="docs/screenshots/device.png" alt="How the mouse is connected, what works, and a seven-day battery graph" width="420"><br>**Device:** how your mouse is doing, with a week of battery history |
 | <img src="docs/screenshots/setup-check.png" alt="Setup check listing what works" width="420"><br>**Setup check:** what works, and how to fix what doesn't | <img src="docs/screenshots/sens-calc.png" alt="Sensitivity calculator converting CS2 to Valorant" width="420"><br>**Sensitivity calculator:** eDPI, cm/360 and the same feel in another game |
-| <img src="docs/screenshots/switch-health.png" alt="Click tests over time with the left switch wearing out" width="420"><br>**Switch health:** spot a switch starting to double-click | |
+| <img src="docs/screenshots/switch-health.png" alt="Click tests over time with the left switch wearing out" width="420"><br>**Switch health:** spot a switch starting to double-click | <img src="docs/screenshots/welcome.png" alt="Walkthrough step with starter profiles to pick from" width="420"><br>**First start:** a short walkthrough finds your mouse and sets things up |
 
 ## What works with which mouse
 
@@ -198,7 +198,9 @@ systemctl --user enable --now mouseforge-remap.service   # button remaps and per
 mouseforge autostart on                                  # optional: tray icon at login
 ```
 Unplug and replug your mouse (or its receiver) once so the new device permissions apply, and run
-**Setup check** (or `mouseforge doctor`) to see what works on your machine.
+**Setup check** (or `mouseforge doctor`) to see what works on your machine. The first time you open MouseForge, a
+short walkthrough does this with you: your mouse, its driver, button remapping and a starter profile. It shows
+commands that need `sudo` for you to copy and never runs them; open it again any time from **Setup check**.
 
 ### From source (any distribution)
 

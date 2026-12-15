@@ -40,10 +40,10 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 - [x] Simple first: less-used settings under a remembered "More settings" on each page
 - [x] One pointer speed and one scroll speed on every desktop; a Device page in plain words
 - [x] Visual macro editor: steps in a list, dragged into order, with the text form one click away
+- [x] First-run walkthrough: finds the mouse, shows how to install its driver, starts the service, starter profile
 - [ ] Per-model mouse art for the diagram
 - [ ] Live DPI stage colours shown as the mouse's actual LED colours
 - [ ] Plasma widget / GNOME extension for battery and active profile in the panel
-- [ ] First-run walkthrough: detect the mouse, install its driver, start the service, create a profile
 - [ ] Translations (Qt translation files)
 - [ ] Compact mode for small screens and a tray popup
 

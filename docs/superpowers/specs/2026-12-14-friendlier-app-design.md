@@ -196,6 +196,8 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
   (MouseForge never runs sudo); (3) remapping — turns on the user service (`systemctl --user enable
   --now`), with a plain explanation of what it does; (4) starter profile — pick from the library or
   "Start blank"; (5) done.
+- As built: "no settings yet" also means no profiles, so nobody who already uses MouseForge sees it after
+  updating. The starter profiles are the copies shipped with MouseForge, so nothing goes online.
 
 ## Decided by the user
 

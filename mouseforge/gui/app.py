@@ -964,8 +964,16 @@ class MainWindow(QMainWindow):
         v.addWidget(tb)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         bb.rejected.connect(dlg.reject)
+        guide = bb.addButton("Open the walkthrough", QDialogButtonBox.ButtonRole.ActionRole)
+        guide.clicked.connect(lambda: dlg.done(2))
         v.addWidget(bb)
-        dlg.exec()
+        if dlg.exec() == 2:
+            self.show_welcome()
+
+    def show_welcome(self):
+        from .welcome import Welcome
+        self.apply()
+        Welcome(self).exec()
 
     def _battery_history_box(self):
         from .battery import BatteryGraph
@@ -2198,6 +2206,8 @@ def run(start_hidden: bool = False) -> int:
         from ..remap.daemon import restore_session_settings
         threading.Thread(target=restore_session_settings, daemon=True).start()
     theme.apply(app)
+    from . import welcome
+    first = welcome.needed()   # before the window can write anything
     win = MainWindow()
     if QSystemTrayIcon.isSystemTrayAvailable():
         win.tray = Tray(win)
@@ -2205,4 +2215,6 @@ def run(start_hidden: bool = False) -> int:
         app.setQuitOnLastWindowClosed(False)
     if not (start_hidden and win.tray):
         win.show()
+        if first:
+            QTimer.singleShot(300, win.show_welcome)
     return app.exec()

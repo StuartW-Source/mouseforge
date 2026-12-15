@@ -30,7 +30,8 @@ def _run(cmd) -> str:
 
 
 
-def system_checks() -> list[Check]:
+def input_checks() -> list[Check]:
+    """Can the remap service read the mouse and create its own?"""
     out: list[Check] = []
     status = vendors.group_status("input")
     if status == "member":
@@ -47,7 +48,16 @@ def system_checks() -> list[Check]:
     else:
         out.append(Check(FAIL, "/dev/uinput isn't writable", "Button remapping needs it.",
                          "run ./install.sh (installs the udev rule)"))
-    state = _run(["systemctl", "--user", "is-active", SERVICE]) or "unknown"
+    return out
+
+
+def service_state() -> str:
+    return _run(["systemctl", "--user", "is-active", SERVICE]) or "unknown"
+
+
+def system_checks() -> list[Check]:
+    out = input_checks()
+    state = service_state()
     if state == "active":
         out.append(Check(OK, "MouseForge service running"))
     else:
@@ -87,6 +97,37 @@ def system_checks() -> list[Check]:
     return out
 
 
+def hardware_check(mouse, ctx) -> Check:
+    """Can settings stored on the mouse be changed, and if not, what would it take?"""
+    if ctx.hardware:
+        probs = ctx.hardware.problems()
+        if probs:
+            return Check(FAIL, f"Hardware settings via {ctx.hardware.description}: blocked", probs[0])
+        return Check(OK, f"Hardware settings via {ctx.hardware.description}",
+                     ", ".join(c.label for c in ctx.hardware.capabilities()))
+    adv = ctx.advice or vendors.advice(mouse)
+    missing = [t for t in adv["tools"] if not t["installed"]]
+    if adv.get("access"):
+        return Check(WARN, f"{adv['vendor']} mouse: hardware settings blocked by group membership",
+                     adv["access"]["message"], adv["access"]["fix"])
+    if adv.get("apps") and not adv["tools"]:
+        a = adv["apps"][0]
+        return Check(INFO, f"{adv['vendor']} mouse: hardware settings are set in {a['tool'].name}",
+                     f"{a['tool'].name} is {a['tool'].what}." +
+                     ("" if a["installed"] else " Install it with the command below."),
+                     "" if a["installed"] else a["command"])
+    if missing:
+        t = missing[0]
+        return Check(WARN, f"{adv['vendor']} mouse: hardware settings need {t['tool'].name}",
+                     f"{t['tool'].name} is {t['tool'].what}.", t["command"])
+    if adv["tools"]:
+        names = " / ".join(t["tool"].name for t in adv["tools"])
+        return Check(INFO, f"{adv['vendor']} mouse: {names} installed but doesn't support this model",
+                     "DPI and polling rate can't be changed from Linux for this one yet.")
+    return Check(INFO, f"{adv['vendor']} mouse: no Linux hardware driver",
+                 adv["note"] or "DPI and polling rate stay as set on the mouse.")
+
+
 def mouse_checks(mouse, ctx) -> list[Check]:
     from . import conflicts
     out: list[Check] = []
@@ -98,36 +139,7 @@ def mouse_checks(mouse, ctx) -> list[Check]:
                          "profiles still work.",
                          "stop it, or remove this mouse from its configuration "
                          "(for xremap: drop the --mouse / --device option for it)"))
-    if ctx.hardware:
-        probs = ctx.hardware.problems()
-        if probs:
-            out.append(Check(FAIL, f"Hardware settings via {ctx.hardware.description}: blocked", probs[0]))
-        else:
-            out.append(Check(OK, f"Hardware settings via {ctx.hardware.description}",
-                             ", ".join(c.label for c in ctx.hardware.capabilities())))
-    else:
-        adv = ctx.advice or vendors.advice(mouse)
-        missing = [t for t in adv["tools"] if not t["installed"]]
-        if adv.get("access"):
-            out.append(Check(WARN, f"{adv['vendor']} mouse: hardware settings blocked by group membership",
-                             adv["access"]["message"], adv["access"]["fix"]))
-        elif adv.get("apps") and not adv["tools"]:
-            a = adv["apps"][0]
-            out.append(Check(INFO, f"{adv['vendor']} mouse: hardware settings are set in {a['tool'].name}",
-                             f"{a['tool'].name} is {a['tool'].what}." +
-                             ("" if a["installed"] else " Install it with the command below."),
-                             "" if a["installed"] else a["command"]))
-        elif missing:
-            t = missing[0]
-            out.append(Check(WARN, f"{adv['vendor']} mouse: hardware settings need {t['tool'].name}",
-                             f"{t['tool'].name} is {t['tool'].what}.", t["command"]))
-        elif adv["tools"]:
-            names = " / ".join(t["tool"].name for t in adv["tools"])
-            out.append(Check(INFO, f"{adv['vendor']} mouse: {names} installed but doesn't support this model",
-                             "DPI and polling rate can't be changed from Linux for this one yet."))
-        else:
-            out.append(Check(INFO, f"{adv['vendor']} mouse: no Linux hardware driver",
-                             adv["note"] or "DPI and polling rate stay as set on the mouse."))
+    out.append(hardware_check(mouse, ctx))
     if ctx.pointer:
         out.append(Check(OK, f"Pointer settings via {ctx.pointer.description}"))
     else:
