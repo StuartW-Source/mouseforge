@@ -36,7 +36,8 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 - [x] Automation rules picked from a list: game presets, open, recent and installed apps
 - [x] Changes apply and save by themselves, with Undo
 - [x] Clearer profile switcher and a tidier mouse card with short names
-- [ ] Interactive mouse diagram on the Buttons page (generic shapes per mouse type, optional per-model art)
+- [x] Interactive mouse diagram on the Buttons page (generic shapes)
+- [ ] Per-model mouse art for the diagram
 - [ ] Live DPI stage colours shown as the mouse's actual LED colours
 - [ ] Plasma widget / GNOME extension for battery and active profile in the panel
 - [ ] First-run walkthrough: detect the mouse, install its driver, start the service, create a profile

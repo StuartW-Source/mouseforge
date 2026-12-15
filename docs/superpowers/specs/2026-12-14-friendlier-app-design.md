@@ -146,6 +146,9 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
 - Buttons the drawing doesn't place (unknown or extra codes) are listed under "Other buttons" beside
   it, so nothing is hidden. A **List** toggle shows today's table for anyone who prefers it.
 - Normal / While shift is held / In an app stay as tabs above the drawing. Chords stay as a list below.
+- Left, right and the wheel only flash when pressed (they're used to operate the page); other buttons open
+  their dialog. Buttons already remapped can't be recognised by pressing them while the service holds the
+  mouse, so those are clicked instead. The thumb grid is drawn for known MMO mice, not by counting buttons.
 - **Placement rule:** a callout appears on the drawing only for standard codes we're sure of (left,
   right, middle, wheel up/down/tilt, back, forward); everything else goes to "Other buttons".
 

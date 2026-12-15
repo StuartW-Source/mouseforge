@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import QEvent, Qt, QTimer
 from PyQt6.QtGui import QAction, QActionGroup, QGuiApplication, QIcon, QKeySequence
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QListWidget, QStackedWidget, QComboBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog,
                              QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
@@ -21,15 +21,19 @@ from ..backends import BackendError, context_for
 from ..remap import actions
 from .action_dialog import ActionDialog
 from .automation import AutomationTab
+from .buttons_view import ButtonsView, Entry
 from .battery import BatteryMonitor, badge_icon, describe as describe_battery, level_color
 from . import theme
 from .nav import NavPages
+from .press_watch import PressWatch, outputs
 from .widgets import CapWidget, DpiStagesEditor, TwoLineLabel, form_grid
 
 DRIVERS = {"glorious-core2": "Glorious driver", "openrazer": "OpenRazer"}   # others go by their own name
 SERVICE = "mouseforge-remap.service"
 APPLY_DELAY = 400        # ms without another change before changes are applied
 UNDO_STEPS = 20
+PRESS_OPENS = 250        # ms between a press on the mouse (which flashes) and its dialog
+USES_PAGE = {"BTN_LEFT", "BTN_RIGHT", "WHEEL_UP", "WHEEL_DOWN", "WHEEL_LEFT", "WHEEL_RIGHT"}   # only flash
 RETRY_FIRST, RETRY_MAX = 5000, 60000   # ms between tries when the mouse doesn't take a change
 PARTS = ("hardware", "pointer", "buttons", "buttons_shift", "motion", "app_buttons", "chords")
 
@@ -71,6 +75,14 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(860, 600)
         self.mice = []
         self.ctx = None
+        self.buttons_view: ButtonsView | None = None
+        self.presses = PressWatch(self)
+        self.presses.pressed.connect(self._pressed)
+        self._press_timer = QTimer(self)
+        self._press_timer.setSingleShot(True)
+        self._press_timer.setInterval(PRESS_OPENS)
+        self._press_timer.timeout.connect(self._press_open)
+        self._press_code = ""
         self.hw_widgets: dict[str, CapWidget] = {}
         self.ptr_widgets: dict[str, CapWidget] = {}
         self.motion_widgets: dict[str, CapWidget] = {}
@@ -370,6 +382,8 @@ class MainWindow(QMainWindow):
         if sig == self._last_nodes:
             return
         self._last_nodes = sig
+        self.presses.stop()   # the service may have taken or released the mouse: listen in the right place
+        self._watch_presses()
         if self._mice_sig(devices.detect()) != self._last_sig:
             self.say("Mouse connected/disconnected - rescanning")
             self.rescan()
@@ -469,6 +483,8 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ UI build
     def _clear_tabs(self):
+        self.presses.stop()
+        self.buttons_view = None
         # hide right away: deleteLater() only runs once control returns to the event loop, and until
         # then the old banners would still paint underneath the new ones. (Don't setParent(None):
         # that hands ownership to Python, which frees the widget before the deferred delete runs.)
@@ -653,7 +669,19 @@ class MainWindow(QMainWindow):
         self.layer_hint = QLabel()
         self.layer_hint.setObjectName("hint")
         self.layer_hint.setWordWrap(True)
-        lay.addWidget(self.layer_hint)
+        row = QHBoxLayout()
+        row.addWidget(self.layer_hint, 1)
+        self.view_mouse, self.view_list = QPushButton("Mouse"), QPushButton("List")
+        for b, view in ((self.view_mouse, "mouse"), (self.view_list, "list")):
+            b.setObjectName("small")
+            b.setCheckable(True)
+            b.setToolTip("Show the buttons on a drawing of a mouse" if view == "mouse" else "Show the buttons as a list")
+            b.clicked.connect(lambda _=False, v=view: self._set_buttons_view(v))
+            row.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addLayout(row)
+        self.buttons_view = ButtonsView(self.ctx.mouse.name)
+        self.buttons_view.clicked.connect(self._edit_code)
+        lay.addWidget(self.buttons_view)
         self.btn_table = QTableWidget(0, 3)
         self.btn_table.setHorizontalHeaderLabels(["Input", "Action", ""])
         self.btn_table.verticalHeader().setVisible(False)
@@ -669,6 +697,11 @@ class MainWindow(QMainWindow):
         self.btn_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.btn_table.cellDoubleClicked.connect(lambda r, _c: self._edit_button(r))
         lay.addWidget(self.btn_table)
+        self.press_hint = QLabel()
+        self.press_hint.setObjectName("hint")
+        self.press_hint.setWordWrap(True)
+        lay.addWidget(self.press_hint)
+        self._set_buttons_view(settings.load()["ui"]["buttons_view"], remember=False)
         detect_row = QHBoxLayout()
         detect = QPushButton("Detect a button…")
         detect.setToolTip("Press any button to find it, including buttons that send keyboard keys "
@@ -1065,7 +1098,8 @@ class MainWindow(QMainWindow):
                      + (f"; expected {expected} Hz ({note}): {msg}" if expected else ""))
 
     def changeEvent(self, e):
-        from PyQt6.QtCore import QEvent
+        if e.type() == QEvent.Type.ActivationChange:
+            self._watch_presses()
         if e.type() == QEvent.Type.ApplicationPaletteChange and not getattr(self, "_retheming", False):
             app = QApplication.instance()
             fresh = theme.colors_from(app.palette())
@@ -1083,9 +1117,11 @@ class MainWindow(QMainWindow):
         super().showEvent(e)
         if self.ctx and settings.load()["debug"].get("live_hz") and not self.hz_monitor:
             self._restart_debug_hz()
+        self._watch_presses()
 
     def hideEvent(self, e):   # don't keep reading the mouse while the window is in the tray
         super().hideEvent(e)
+        self._watch_presses()
         if self.hz_monitor:
             self.hz_monitor.stop()
             self.hz_monitor = None
@@ -1245,7 +1281,6 @@ class MainWindow(QMainWindow):
                                     "\"Default\" means its normal mapping." if self.editing_shift else
                                     ("" if has_layer else "Tip: set a button to \"Shift layer (hold)\" to get a "
                                      "second set of mappings."))
-        current = self.shift_map if self.editing_shift else self.buttons_map
         inputs = list(self.ctx.mouse.buttons)
         known = {code for code, _ in inputs}
         app_codes = [k for r in self.app_rules for k in r["buttons"]]
@@ -1253,42 +1288,86 @@ class MainWindow(QMainWindow):
             if code not in known:   # detected buttons (keyboard-interface keys, unnamed buttons)
                 inputs.append((code, devices.code_label(code)))
                 known.add(code)
+        entries = [self._entry(code, label, rule) for code, label in inputs]
+        self.buttons_view.set_entries(entries)
         self.btn_table.setRowCount(len(inputs))
         for r, (code, label) in enumerate(inputs):
             it = QTableWidgetItem(label)
             it.setData(Qt.ItemDataRole.UserRole, code)
             it.setToolTip(code)
             self.btn_table.setItem(r, 0, it)
-            is_shift_button = actions.is_layer(self.buttons_map.get(code))
-            if self.editing_shift and is_shift_button:
-                ai = QTableWidgetItem("(this is the shift button)")
+            e = entries[r]
+            ai = QTableWidgetItem(e.text)
+            if e.kind in ("same", "locked"):
                 ai.setForeground(self.palette().placeholderText())
-            elif rule is not None:
-                own = rule["buttons"].get(code)
-                if own is None:
-                    base = self.buttons_map.get(code)
-                    ai = QTableWidgetItem(f"Same as profile ({actions.describe(base) if base else 'normal'})")
-                    ai.setForeground(self.palette().placeholderText())
-                else:
-                    ai = QTableWidgetItem("Normal (not remapped here)" if own.get("type") == "default"
-                                          else actions.describe(own))
-                    f = ai.font()
-                    f.setBold(True)
-                    ai.setFont(f)
-            else:
-                action = current.get(code)
-                ai = QTableWidgetItem(actions.describe(action))
-                if action:
-                    f = ai.font()
-                    f.setBold(True)
-                    ai.setFont(f)
+            elif e.kind == "set":
+                f = ai.font()
+                f.setBold(True)
+                ai.setFont(f)
             self.btn_table.setItem(r, 1, ai)
             b = QPushButton("Change")
             b.setObjectName("small")
-            b.setEnabled(not ((self.editing_shift or rule is not None) and is_shift_button))
+            b.setEnabled(e.kind != "locked")
             b.clicked.connect(lambda _=False, row=r: self._edit_button(row))
+            if self.btn_table.cellWidget(r, 2):   # Qt deletes it later, and it may show until then
+                self.btn_table.cellWidget(r, 2).hide()
             self.btn_table.setCellWidget(r, 2, b)
         self._fill_chords()
+
+    def _entry(self, code: str, label: str, rule: dict | None) -> Entry:
+        """What an input does in the view shown (normal, shift or one app)."""
+        base = self.buttons_map.get(code)
+        if (self.editing_shift or rule is not None) and actions.is_layer(base):
+            return Entry(code, label, "(this is the shift button)", "locked")
+        if rule is not None:
+            own = rule["buttons"].get(code)
+            if own is None:
+                return Entry(code, label, f"Same as profile ({actions.describe(base) if base else 'normal'})", "same")
+            return Entry(code, label, "Normal (not remapped here)" if own.get("type") == "default"
+                         else actions.describe(own), "set")
+        action = (self.shift_map if self.editing_shift else self.buttons_map).get(code)
+        return Entry(code, label, actions.describe(action), "set" if action else "default")
+
+    def _set_buttons_view(self, view: str, remember: bool = True):
+        as_list = view == "list"
+        self.view_mouse.setChecked(not as_list)
+        self.view_list.setChecked(as_list)
+        self.buttons_view.setVisible(not as_list)
+        self.btn_table.setVisible(as_list)
+        if remember:
+            cfg = settings.load()
+            cfg["ui"]["buttons_view"] = view
+            settings.save(cfg)
+
+    # -- presses on the real mouse
+    def _watch_presses(self):
+        """Listen while the Buttons page is in front, and only then."""
+        if (self.ctx and self.buttons_view and self.isVisible() and self.isActiveWindow()
+                and not QApplication.activeModalWidget() and self.tabs.tabText(self.tabs.currentIndex()) == "Buttons"):
+            self.presses.start(self.ctx.mouse)
+            self.press_hint.setText(
+                "Click a button to change what it does, or press it on your mouse. A button you've already changed "
+                "may not be recognised by pressing it; click it instead." if self.presses.active else
+                "Click a button to change what it does.")
+        else:
+            self.presses.stop()
+            self._press_timer.stop()
+
+    def _pressed(self, code: str, twin: bool):
+        if not self.buttons_view or code not in self.buttons_view.callouts:
+            return   # e.g. a keyboard on the same receiver
+        if twin:   # through the remap service: only unchanged buttons come out as themselves
+            maps = [self.buttons_map, self.shift_map, *(r["buttons"] for r in self.app_rules)]
+            if any(code in m for m in maps) or code in outputs([maps, [c["action"] for c in self.chord_list]]):
+                return
+        self.buttons_view.flash(code)
+        if code not in USES_PAGE and not self._press_timer.isActive():
+            self._press_code = code
+            self._press_timer.start()
+
+    def _press_open(self):
+        if self.buttons_view and self.presses.active and self.buttons_view.callouts[self._press_code].isEnabled():
+            self._edit_code(self._press_code)
 
     def _fill_chords(self):
         self.chord_table.setRowCount(len(self.chord_list))
@@ -1312,7 +1391,7 @@ class MainWindow(QMainWindow):
             rm.clicked.connect(lambda _=False, row=r: self._remove_chord(row))
             self.chord_table.setCellWidget(r, 3, rm)
         self.chord_table.setVisible(bool(self.chord_list))
-        self.chord_table.setFixedHeight(30 + 46 * len(self.chord_list))
+        self.chord_table.setFixedHeight(44 + 46 * len(self.chord_list))
         self.chord_empty.setVisible(not self.chord_list)
 
     def _edit_chord(self, row):
@@ -1350,17 +1429,15 @@ class MainWindow(QMainWindow):
         if name not in self.learned_buttons:
             self.learned_buttons.append(name)
         self._fill_buttons()
-        for r in range(self.btn_table.rowCount()):
-            if self.btn_table.item(r, 0).data(Qt.ItemDataRole.UserRole) == name:
-                self.btn_table.selectRow(r)
-                self._edit_button(r)
-                break
+        self._edit_code(name)
 
     def _edit_button(self, row):
+        self._edit_code(self.btn_table.item(row, 0).data(Qt.ItemDataRole.UserRole))
+
+    def _edit_code(self, code: str):
         if not self.ctx:   # no mouse connected
             return
-        code = self.btn_table.item(row, 0).data(Qt.ItemDataRole.UserRole)
-        label = self.btn_table.item(row, 0).text()
+        label = devices.code_label(code)
         if code == "BTN_LEFT":
             if QMessageBox.question(self, APP_NAME, "Remapping the left button can make the mouse hard to use. "
                                     "Continue?") != QMessageBox.StandardButton.Yes:
@@ -1448,6 +1525,7 @@ class MainWindow(QMainWindow):
                 "Advanced": "Fine-tuning stored on the mouse",
                 "Device": "Hardware details, battery and debugging"}
         self.page_sub.setText(subs.get(self.tabs.tabText(row), ""))
+        self._watch_presses()
 
     def collect(self) -> dict:
         hw = {k: w.get() for k, w in self.hw_widgets.items()}

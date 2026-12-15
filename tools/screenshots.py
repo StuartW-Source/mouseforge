@@ -297,6 +297,11 @@ def main():
         pump(app)
         w.grab().save(str(OUT / "buttons-app.png"))
         print("wrote", OUT / "buttons-app.png")
+        w._set_layer_view(False)
+        w._set_buttons_view("list", remember=False)
+        pump(app)
+        w.grab().save(str(OUT / "buttons-list.png"))
+        print("wrote", OUT / "buttons-list.png")
         from mouseforge import apps, steam
         demo = [apps.App("org.blender.Blender", "Blender", "blender"),
                 apps.App("org.kde.dolphin", "Dolphin", "system-file-manager"),

@@ -22,7 +22,7 @@ in the app) to see exactly what works on your machine.
 
 | | |
 |---|---|
-| <img src="docs/screenshots/buttons.png" alt="Button remapping table" width="420"><br>**Buttons:** remap any button or wheel direction | <img src="docs/screenshots/automation.png" alt="Per-app profile rules" width="420"><br>**Automation:** switch profiles per app, window title or Steam game |
+| <img src="docs/screenshots/buttons.png" alt="A drawing of the mouse with what each button does" width="420"><br>**Buttons:** click a button on the drawing, or press it on your mouse, to remap it | <img src="docs/screenshots/automation.png" alt="Per-app profile rules" width="420"><br>**Automation:** switch profiles per app, window title or Steam game |
 | <img src="docs/screenshots/automation-picker.png" alt="List of presets, open apps and installed apps to pick from" width="320"><br>**Pick an app:** presets for games, what's open now, or anything installed | |
 | <img src="docs/screenshots/pointer.png" alt="Pointer speed, acceleration and scrolling" width="420"><br>**Pointer:** sensitivity, acceleration and scrolling | <img src="docs/screenshots/lighting.png" alt="Razer lighting controls" width="420"><br>**Lighting:** per-zone effects, colours and brightness (Razer via OpenRazer) |
 | <img src="docs/screenshots/buttons-shift.png" alt="Shift layer mappings" width="420"><br>**Shift layer:** a second set of mappings while a button is held | <img src="docs/screenshots/remap-dialog.png" alt="Macro editor set up for rapid-fire" width="420"><br>**Macros:** sequences, rapid-fire and toggles |
@@ -249,7 +249,7 @@ theme and accent colour.
   - **Performance**: DPI stages (add or remove stages, pick the active one, set colours) and polling rate
   - **Lighting**: effects, colours and brightness
   - **Pointer**: sensitivity, acceleration profile, scrolling
-  - **Buttons**: **Change** any input (keys, macros, sniper, gestures, tap vs hold…); **Normal** / **While shift is held** for the shift layer; **In an app**
+  - **Buttons**: a drawing of your mouse: click a button, or press it on the real mouse, to change what it does (**List** shows a table instead). Any input can be changed (keys, macros, sniper, gestures, tap vs hold…); **Normal** / **While shift is held** for the shift layer; **In an app**
     to make a few buttons do something else in one app (e.g. back = close tab in Firefox) without
     switching profile
   - **Automation**: per-app profile rules; pick presets (any Steam game), open or installed apps, and games from a list

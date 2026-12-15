@@ -24,6 +24,9 @@ DEFAULTS = {
         "sniper": False,
         "layer": False,
     },
+    "ui": {
+        "buttons_view": "mouse",  # Buttons page: mouse (drawing) | list (table)
+    },
     "debug": {
         "live_hz": False,         # live polling-rate readout in the main window + activity log
     },
