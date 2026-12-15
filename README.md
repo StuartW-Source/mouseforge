@@ -23,6 +23,7 @@ in the app) to see exactly what works on your machine.
 | | |
 |---|---|
 | <img src="docs/screenshots/buttons.png" alt="Button remapping table" width="420"><br>**Buttons:** remap any button or wheel direction | <img src="docs/screenshots/automation.png" alt="Per-app profile rules" width="420"><br>**Automation:** switch profiles per app, window title or Steam game |
+| <img src="docs/screenshots/automation-picker.png" alt="List of presets, open apps and installed apps to pick from" width="320"><br>**Pick an app:** presets for games, what's open now, or anything installed | |
 | <img src="docs/screenshots/pointer.png" alt="Pointer speed, acceleration and scrolling" width="420"><br>**Pointer:** sensitivity, acceleration and scrolling | <img src="docs/screenshots/lighting.png" alt="Razer lighting controls" width="420"><br>**Lighting:** per-zone effects, colours and brightness (Razer via OpenRazer) |
 | <img src="docs/screenshots/buttons-shift.png" alt="Shift layer mappings" width="420"><br>**Shift layer:** a second set of mappings while a button is held | <img src="docs/screenshots/remap-dialog.png" alt="Macro editor set up for rapid-fire" width="420"><br>**Macros:** sequences, rapid-fire and toggles |
 | <img src="docs/screenshots/tester.png" alt="Mouse tester measuring 4000 Hz" width="420"><br>**Mouse tester:** the real polling rate, DPI accuracy… | <img src="docs/screenshots/tester-clicks.png" alt="Click test flagging a double click" width="420"><br>**…and worn switches that double-click** |
@@ -251,7 +252,7 @@ theme and accent colour.
   - **Buttons**: **Change** any input (keys, macros, sniper, gestures, tap vs hold…); **Normal** / **While shift is held** for the shift layer; **In an app**
     to make a few buttons do something else in one app (e.g. back = close tab in Firefox) without
     switching profile
-  - **Automation**: per-app profile rules; **Add Steam game** picks from your library
+  - **Automation**: per-app profile rules; pick presets (any Steam game), open or installed apps, and games from a list
   - **Advanced**: debounce, motion sync, onboard slot
   - **Device**: hardware details (**Query device** reads firmware and battery), a 7-day battery graph with
     the estimated time left, battery alerts, on-screen
@@ -330,7 +331,7 @@ mouseforge debug buttons                         # press buttons to see what eac
 mouseforge osd test                              # show the on-screen display (osd off, osd sniper on…)
 ```
 
-Finding an app's class: switch to it, then open **Automation → Add from recent app**, or run
+Finding an app's class: switch to it, then open **Automation → Add rule → Used recently**, or run
 `mouseforge rules list`, which prints recently focused apps.
 
 **Quick switching from the keyboard:** in KDE, open System Settings → Shortcuts → Add Command,

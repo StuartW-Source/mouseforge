@@ -33,6 +33,7 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Looks
 
+- [x] Automation rules picked from a list: game presets, open, recent and installed apps
 - [ ] Interactive mouse diagram on the Buttons page (generic shapes per mouse type, optional per-model art)
 - [ ] Live DPI stage colours shown as the mouse's actual LED colours
 - [ ] Plasma widget / GNOME extension for battery and active profile in the panel

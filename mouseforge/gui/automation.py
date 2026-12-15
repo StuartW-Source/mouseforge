@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-                             QLineEdit, QMenu, QPushButton, QTableWidget, QToolButton, QVBoxLayout, QWidget)
+                             QPushButton, QTableWidget, QToolButton, QVBoxLayout, QWidget)
 
-from .. import autoswitch, profiles, steam
+from .. import apps, autoswitch, profiles, steam
+from .app_picker import AppPicker
 
-FIELDS = [("class", "App (window class)"), ("title", "Window title"), ("steam", "Steam game")]
+FIELDS = [("class", "App"), ("title", "Window title"), ("steam", "Steam game")]
 NOT_INSTALLED = " (not installed)"
+REMOVE = 3   # column of the rules table
 
 
 def steam_combo(pattern: str = "*", name: str = "") -> QComboBox:
@@ -77,11 +79,11 @@ class AutomationTab(QWidget):
         box = QGroupBox("Rules (first match wins)")
         bl = QVBoxLayout(box)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["Match on", "Pattern", "Profile", ""])
+        self.table.setHorizontalHeaderLabels(["When", "Is", "Use profile", ""])
         self.table.verticalHeader().setVisible(False)
         hh = self.table.horizontalHeader()
         for col, mode, width in ((0, QHeaderView.ResizeMode.Fixed, 185), (1, QHeaderView.ResizeMode.Stretch, 0),
-                                 (2, QHeaderView.ResizeMode.Fixed, 160), (3, QHeaderView.ResizeMode.Fixed, 52)):
+                                 (2, QHeaderView.ResizeMode.Fixed, 160), (REMOVE, QHeaderView.ResizeMode.Fixed, 52)):
             hh.setSectionResizeMode(col, mode)
             if width:
                 hh.resizeSection(col, width)
@@ -90,27 +92,16 @@ class AutomationTab(QWidget):
         self.table.setShowGrid(False)
         self.table.verticalHeader().setDefaultSectionSize(50)
         bl.addWidget(self.table)
+        self.fixes = QVBoxLayout()   # warnings about rules, see _update_fixes
+        bl.addLayout(self.fixes)
         row = QHBoxLayout()
         add = QPushButton(QIcon.fromTheme("list-add"), "Add rule")
         add.clicked.connect(lambda: self._add_rule({"field": "class", "pattern": "", "profile": ""}, focus=True))
         row.addWidget(add)
-        self.recent_btn = QPushButton(QIcon.fromTheme("window"), "Add from recent app")
-        self.recent_btn.setToolTip("Pick from windows you've focused recently (recorded by the MouseForge service)")
-        self.recent_menu = QMenu(self)
-        self.recent_menu.aboutToShow.connect(self._fill_recent)
-        self.recent_btn.setMenu(self.recent_menu)
-        row.addWidget(self.recent_btn)
-        self.steam_btn = QPushButton(QIcon.fromTheme("steam"), "Add Steam game")
-        self.steam_btn.setToolTip("Pick a game from your Steam library. Works for native and Proton games.")
-        self.steam_menu = QMenu(self)
-        self.steam_menu.aboutToShow.connect(self._fill_steam)
-        self.steam_btn.setMenu(self.steam_menu)
-        row.addWidget(self.steam_btn)
         row.addStretch()
         bl.addLayout(row)
-        hint = QLabel("Patterns are case-insensitive and support <b>*</b> wildcards. Apps use their name, e.g. "
-                      "<code>firefox</code>, <code>org.kde.dolphin</code>. For games, choose <b>Steam game</b> "
-                      "and pick it by name: native and Proton games are both recognised.")
+        hint = QLabel("Pick an app from the list, or type a pattern: <b>*</b> stands for anything and <b>?</b> for one "
+                      "character. Rules are checked from top to bottom, and the first match wins.")
         hint.setWordWrap(True)
         hint.setTextFormat(Qt.TextFormat.RichText)
         hint.setStyleSheet("color: palette(placeholder-text); font-size: 9pt;")
@@ -146,6 +137,7 @@ class AutomationTab(QWidget):
         for r in self.cfg.get("rules", []):
             self._add_rule(r)
         self._loading = False
+        self._update_fixes()
         if service_state is not None:
             self._service_state = service_state
         self._update_status()
@@ -193,10 +185,11 @@ class AutomationTab(QWidget):
         rm.setText("✕")
         rm.setToolTip("Remove rule")
         rm.clicked.connect(lambda: self._remove(rm))
-        for col, w in enumerate((field, pat, prof, rm)):
+        for col, w in ((0, field), (1, pat), (2, prof), (REMOVE, rm)):
             self.table.setCellWidget(r, col, w)
         if focus:
             pat.setFocus()
+            QTimer.singleShot(0, pat.showPopup)
         if not self._loading:
             self._save()
 
@@ -205,68 +198,84 @@ class AutomationTab(QWidget):
             w = steam_combo(rule.get("pattern") or "*", rule.get("name", ""))
             w.activated.connect(self._save)
             return w
-        w = QLineEdit(rule.get("pattern", ""))
-        w.setPlaceholderText("e.g. firefox  or  *Blender*")
-        w.editingFinished.connect(self._save)
+        w = AppPicker(rule)
+        w.edited.connect(self._save)
+        w.picked.connect(lambda rule, w=w: self._picked(w, rule))
         return w
 
+    def _picked(self, picker, rule: dict):
+        """A choice from the list says what kind of rule it is, too."""
+        for r in range(self.table.rowCount()):
+            if self.table.cellWidget(r, 1) is picker:
+                field = self.table.cellWidget(r, 0)
+                field.setCurrentIndex(field.findData(rule["field"]))
+                if rule["field"] == "steam":
+                    self.table.setCellWidget(r, 1, self._pattern_widget(rule))
+                elif rule["field"] == "title":
+                    picker.start_title()
+                break
+        self._save()
+
     def _field_changed(self, combo):
-        """Switching to/from "Steam game" swaps the pattern box for a game picker (and back)."""
+        """Switching to/from "Steam game" swaps the app list for a game list (and back)."""
         for r in range(self.table.rowCount()):
             if self.table.cellWidget(r, 0) is combo:
                 old = self.table.cellWidget(r, 1)
-                is_steam = combo.currentData() == "steam"
-                if is_steam != isinstance(old, QComboBox):
-                    keep = "" if isinstance(old, QComboBox) else old.text()
-                    self.table.setCellWidget(r, 1, self._pattern_widget(
-                        {"field": combo.currentData(), "pattern": "*" if is_steam else keep}))
+                field = combo.currentData()
+                if not isinstance(old, AppPicker):
+                    if field != "steam":
+                        self.table.setCellWidget(r, 1, self._pattern_widget({"field": field, "pattern": ""}))
+                elif field == "steam":
+                    self.table.setCellWidget(r, 1, self._pattern_widget({"field": field, "pattern": "*"}))
+                elif old.name:   # an app's name says nothing about titles
+                    old.set_rule({"pattern": old.pattern})
                 break
         self._save()
 
-    def _fill_steam(self):
-        self.steam_menu.clear()
-        first = self.names[0] if self.names else ""
-        add = lambda appid, name: self._add_rule({"field": "steam", "pattern": appid, "name": name,  # noqa: E731
-                                                  "profile": first})
-        self.steam_menu.addAction("Any Steam game").triggered.connect(lambda: add("*", "Any Steam game"))
-        recent = [w for w in autoswitch.recent_windows() if w.get("steam")]
-        if recent:
-            self.steam_menu.addSection("Played recently")
-            for w in recent[:5]:
-                n = steam.game_name(w["steam"])
-                self.steam_menu.addAction(n).triggered.connect(lambda _=False, a=w["steam"], n=n: add(a, n))
-        games = steam.installed_games()
-        self.steam_menu.addSection("Installed" if games else "No installed games found")
-        for g in games:
-            self.steam_menu.addAction(g["name"]).triggered.connect(
-                lambda _=False, a=g["appid"], n=g["name"]: add(a, n))
+    # -- rules whose app has another window name than expected ---------------------------
+    def fix_buttons(self) -> list[QPushButton]:
+        return [self.fixes.itemAt(i).widget().button for i in range(self.fixes.count())]
+
+    def _update_fixes(self):
+        while self.fixes.count():
+            w = self.fixes.takeAt(0).widget()
+            w.hide()
+            w.deleteLater()
+        recent = autoswitch.recent_windows()
+        installed = apps.installed()
+        for r, rule in enumerate(self._collect()["rules"]):
+            real = apps.correction(rule, recent, installed)
+            if not real:
+                continue
+            w = QWidget()
+            row = QHBoxLayout(w)
+            row.setContentsMargins(0, 0, 0, 0)
+            text = QLabel(f"⚠ {rule['name']} was used, but its window is called “{real}”, so its rule didn't match.")
+            text.setTextFormat(Qt.TextFormat.PlainText)
+            text.setWordWrap(True)
+            row.addWidget(text, 1)
+            w.button = QPushButton("Use that name")
+            w.button.setToolTip(f"Match “{real}” instead of “{rule['pattern']}”")
+            w.button.clicked.connect(lambda _=False, p=self.table.cellWidget(r, 1), real=real: self._fix(p, real))
+            row.addWidget(w.button)
+            self.fixes.addWidget(w)
+
+    def _fix(self, picker, real: str):
+        picker.set_rule({"pattern": real, "name": picker.name})
+        self._save()
+
+    def changeEvent(self, ev):
+        super().changeEvent(ev)
+        # back from trying out the app: its window's name may be known now
+        if ev.type() == QEvent.Type.ActivationChange and self.isActiveWindow() and not self._loading:
+            self._update_fixes()
 
     def _remove(self, button):
         for r in range(self.table.rowCount()):
-            if self.table.cellWidget(r, 3) is button:
+            if self.table.cellWidget(r, REMOVE) is button:
                 self.table.removeRow(r)
                 break
         self._save()
-
-    def _fill_recent(self):
-        self.recent_menu.clear()
-        recent = autoswitch.recent_windows()
-        if not recent:
-            a = self.recent_menu.addAction("Nothing recorded yet. Switch to the app, then come back.")
-            a.setEnabled(False)
-            return
-        for w in recent[:20]:
-            if w.get("steam"):   # a Steam game: match it as one, by app id
-                n = steam.game_name(w["steam"])
-                a = self.recent_menu.addAction(f"{n}    —    Steam game")
-                a.triggered.connect(lambda _=False, i=w["steam"], n=n: self._add_rule(
-                    {"field": "steam", "pattern": i, "name": n, "profile": self.names[0] if self.names else ""}))
-                continue
-            title = w.get("title", "")
-            label = f"{w['class']}    —    {title[:50]}" if title else w["class"]
-            a = self.recent_menu.addAction(label)
-            a.triggered.connect(lambda _=False, c=w["class"]: self._add_rule(
-                {"field": "class", "pattern": c, "profile": self.names[0] if self.names else ""}))
 
     def _collect(self) -> dict:
         rules = []
@@ -274,17 +283,18 @@ class AutomationTab(QWidget):
             field = self.table.cellWidget(r, 0).currentData()
             w = self.table.cellWidget(r, 1)
             prof = self.table.cellWidget(r, 2).currentData() or ""
-            if field == "steam" and isinstance(w, QComboBox):
+            if field == "steam":
                 appid, name = steam_choice(w)
                 rules.append({"field": "steam", "pattern": appid, "name": name, "profile": prof})
             else:
-                rules.append({"field": field, "pattern": w.text().strip(), "profile": prof})
+                rules.append({"field": field, **w.rule_part(), "profile": prof})
         return {"enabled": self.enabled.isChecked(), "default": self.default.currentData(),
                 "notify": self.notify.isChecked(), "on_connect": self.on_connect.currentData(), "rules": rules}
 
     def _save(self, *_):
         if self._loading:
             return
+        self._update_fixes()
         cfg = self._collect()
         if cfg == self.cfg:
             return

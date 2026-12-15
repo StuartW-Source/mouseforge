@@ -157,32 +157,33 @@ check("CLI: rules games lists the library", cli.main(["rules", "games"]) == 0)
 
 # --- Automation tab -------------------------------------------------------------------------------
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from PyQt6.QtWidgets import QApplication, QComboBox, QLineEdit  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QComboBox  # noqa: E402
 
 app = QApplication.instance() or QApplication(sys.argv)
+from mouseforge.gui.app_picker import AppPicker  # noqa: E402
 from mouseforge.gui.automation import AutomationTab  # noqa: E402
 
 tab = AutomationTab(mouse, "active")
 rows = tab.table.rowCount()
 check("tab: Steam rules show a game picker with the game's name",
       isinstance(tab.table.cellWidget(0, 1), QComboBox) and tab.table.cellWidget(0, 1).currentText() == "Rocket League")
-tab._fill_steam()
-texts = [a.text() for a in tab.steam_menu.actions()]
-acts = {a.text(): a for a in tab.steam_menu.actions()}
-check("tab: Add Steam game menu has Any, recently played and installed games",
-      "Any Steam game" in acts and "Hollow Knight" in acts and "Played recently" in acts and
-      texts.count("Rocket League") == 2, texts)
-acts["Hollow Knight"].trigger()
+tab._add_rule({"field": "class", "pattern": "", "profile": "RL"})
+picker = tab.table.cellWidget(rows, 1)
+picker.fill()
+texts = [picker.itemText(i) for i in range(picker.count())]
+check("tab: the list has Any Steam game, recently played and installed games",
+      "Any Steam game" in texts and "Hollow Knight" in texts and texts.count("Rocket League") == 2, texts)
+picker.activated.emit(texts.index("Hollow Knight"))
 saved = autoswitch.load(mouse.id)["rules"]
 check("tab: picking a game adds and saves the rule",
       tab.table.rowCount() == rows + 1 and saved[-1]["pattern"] == "367520" and saved[-1]["name"] == "Hollow Knight",
       saved[-1])
 field = tab.table.cellWidget(rows, 0)
 field.setCurrentIndex(field.findData("class")); tab._field_changed(field)
-check("tab: switching a row to 'App' gives a text box", isinstance(tab.table.cellWidget(rows, 1), QLineEdit))
+check("tab: switching a row to 'App' gives the app list", isinstance(tab.table.cellWidget(rows, 1), AppPicker))
 field.setCurrentIndex(field.findData("steam")); tab._field_changed(field)
 check("tab: and back to 'Steam game' gives the picker (Any by default)",
-      isinstance(tab.table.cellWidget(rows, 1), QComboBox) and autoswitch.load(mouse.id)["rules"][-1]["pattern"] == "*")
+      not isinstance(tab.table.cellWidget(rows, 1), AppPicker) and autoswitch.load(mouse.id)["rules"][-1]["pattern"] == "*")
 autoswitch.save(mouse.id, {**autoswitch.load(mouse.id), "rules": [
     {"field": "steam", "pattern": "4242", "name": "Uninstalled Game", "profile": "RL"}]})
 tab.refresh()

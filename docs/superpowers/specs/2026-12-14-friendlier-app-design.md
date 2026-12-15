@@ -79,7 +79,8 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
 ```
  Suggestions
    🎮 Any Steam game          Every game started from Steam (windows named steam_app_<number>)
-   🍷 Any Windows game        Games run through Wine, Proton, Lutris or Heroic (windows ending in .exe)
+   🎮 Any Proton game         steam_app_* – also from Heroic or Lutris
+   🍷 Any Windows program     *.exe – programs run with Wine
    🔤 Window title contains…  Matches words in the window title, e.g. a YouTube tab
  Open now
    🦊 Firefox                 firefox
@@ -92,7 +93,8 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
 
 - **Suggestions** set the rule's field as well as its pattern: "Any Steam game" sets field *Steam game*,
   pattern `*` (the existing app-id matcher, which also catches Proton games whose window class isn't
-  `steam_app_…`); "Any Windows game" sets field *App*, pattern `*.exe`; "Window title contains…" sets
+  `steam_app_…`); "Any Proton game" sets field *App*, pattern `steam_app_*` (also covers Proton games started
+  outside Steam); "Any Windows program" sets field *App*, pattern `*.exe`; "Window title contains…" sets
   field *Window title*, pattern `**` with the cursor between the stars.
 - **Open now**: installed apps whose program is currently running (read from `/proc`, matched against
   `.desktop` files' `Exec`), so it works on every desktop without new focus code.
@@ -105,7 +107,7 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
 - A one-line hint under the rules table: "`*` matches anything, `?` one character. Rules are checked top
   to bottom; the first match wins."
 - **Mismatch guard:** a rule made from *Installed apps* that hasn't matched any window after the app was
-  seen focused gets a small warning icon: "Firefox was opened but its window is called `org.mozilla.firefox`
+  seen focused gets a warning under the rules: "Firefox was used, but its window is called `org.mozilla.firefox`
   — use that instead?" with a one-click fix. (Uses the recent-windows record.)
 - The existing "Add from recent app…" and Steam menus are folded into this picker; "Add rule" adds a row
   with the picker open.

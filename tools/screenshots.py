@@ -84,7 +84,7 @@ def write_demo_config():
     profiles.set_active(GLORIOUS_ID, "Gaming")
     autoswitch.save(GLORIOUS_ID, {"enabled": True, "default": None, "notify": True, "rules": [
         {"field": "steam", "pattern": "*", "name": "Any Steam game", "profile": "Gaming"},
-        {"field": "class", "pattern": "org.blender.Blender", "profile": "Precision"},
+        {"field": "class", "pattern": "org.blender.Blender", "name": "Blender", "profile": "Precision"},
         {"field": "title", "pattern": "*Krita*", "profile": "Precision"},
     ]})
     # a week of battery history: ran down to 12%, charged five days ago, about 3.6% a day since (now 82%)
@@ -297,7 +297,21 @@ def main():
         pump(app)
         w.grab().save(str(OUT / "buttons-app.png"))
         print("wrote", OUT / "buttons-app.png")
-        shoot("BreezeLight", "Automation", "automation")
+        from mouseforge import apps, steam
+        demo = [apps.App("org.blender.Blender", "Blender", "blender"),
+                apps.App("org.kde.dolphin", "Dolphin", "system-file-manager"),
+                apps.App("firefox", "Firefox", "firefox"), apps.App("org.kde.kate", "Kate", "kate")]
+        apps.installed = lambda dirs=None: demo        # never this computer's own apps
+        apps.running = lambda found, proc=None: demo[1:3]
+        steam.installed_games = lambda roots=None, use_cache=True: []
+        w = shoot("BreezeLight", "Automation", "automation")
+        from mouseforge.gui.app_picker import AppPicker
+        picker = w.findChildren(AppPicker)[0]
+        picker.showPopup()
+        pump(app)
+        picker.view().window().grab().save(str(OUT / "automation-picker.png"))
+        print("wrote", OUT / "automation-picker.png")
+        picker.hidePopup()
         shoot("BreezeLight", "Pointer", "pointer")
         w = shoot("BreezeLight", "Lighting", "lighting", device=1)
 

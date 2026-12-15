@@ -16,9 +16,11 @@ Rules live in ~/.config/mouseforge/app_rules.json, per mouse model:
         "rules": [
             {"field": "class", "pattern": "steam_app_*", "profile": "Gaming"},
             {"field": "title", "pattern": "*Blender*",   "profile": "Precision"},
-            {"field": "steam", "pattern": "252950", "name": "Rocket League", "profile": "Gaming"}
+            {"field": "steam", "pattern": "252950", "name": "Rocket League", "profile": "Gaming"},
+            {"field": "class", "pattern": "org.kde.dolphin", "name": "Dolphin", "profile": "Desktop"}
         ]}}
 
+"name" is only for display: what was picked from the list in the Automation tab.
 Patterns are case-insensitive shell globs. "class" matches the window class (also the
 resource name), "title" matches the window title, "steam" matches a Steam game by app id ("*" = any
 Steam game; see steam.py for how windows are matched to games). The first matching rule wins.
@@ -158,7 +160,9 @@ def matching_profile(cfg: dict, window_class: str, resource_name: str, title: st
 
 # -- recently focused windows (suggestions for the rule editor) -------------------
 
-def record_recent(window_class: str, resource_name: str, title: str, appid: str = "") -> None:
+def record_recent(window_class: str, resource_name: str, title: str, appid: str = "",
+                  app: str = "") -> None:
+    """app: the .desktop id of the window's app, if known (see apps.py)."""
     key = (window_class or resource_name).lower()
     if is_ignored(window_class, resource_name) or key in DESKTOP_CLASSES or key in SELF_CLASSES:
         return
@@ -167,10 +171,13 @@ def record_recent(window_class: str, resource_name: str, title: str, appid: str 
         return
     old = next((r for r in recent if r.get("class") == window_class), {})
     appid = appid or old.get("steam", "")   # a later sighting without a pid is still the same game
+    app = app or old.get("app", "")
     recent = [r for r in recent if r.get("class") != window_class]
     entry = {"class": window_class, "name": resource_name, "title": title, "time": int(time.time())}
     if appid:
         entry["steam"] = appid
+    if app:
+        entry["app"] = app
     recent.insert(0, entry)
     paths.write_json(RECENT_FILE, recent[:RECENT_MAX])
 

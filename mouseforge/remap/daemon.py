@@ -24,7 +24,7 @@ import subprocess
 import threading
 import time
 
-from .. import appbuttons, autoswitch, chords, devices, focus, osd, paths, profiles, steam, watch
+from .. import appbuttons, apps, autoswitch, chords, devices, focus, osd, paths, profiles, steam, watch
 
 log = logging.getLogger("mouseforge.remap")
 
@@ -961,7 +961,7 @@ class Daemon:
         if cls != self.last_recorded:   # title-only changes don't rewrite the recent list
             self.last_recorded = cls
             try:
-                autoswitch.record_recent(cls, name, title, appid)
+                autoswitch.record_recent(cls, name, title, appid, apps.app_id_of(pid))
             except OSError:
                 pass
 
