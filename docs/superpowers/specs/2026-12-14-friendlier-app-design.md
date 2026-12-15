@@ -169,6 +169,7 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
 - **Pointer speed** slider: on desktops MouseForge can configure, it sets the desktop's own speed; on
   others it sets MouseForge's sensitivity multiplier. A "How is this applied?" link explains which.
 - Both underlying controls stay under More settings for people who want them separately.
+- As built: the one in use isn't repeated there; a multiplier other than 1 is mentioned next to the slider.
 
 ### 7. Plain-words Device page
 

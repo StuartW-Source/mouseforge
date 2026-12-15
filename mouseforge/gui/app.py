@@ -23,7 +23,7 @@ from .action_dialog import ActionDialog
 from .automation import AutomationTab
 from .buttons_view import ButtonsView, Entry
 from .battery import BatteryMonitor, badge_icon, describe as describe_battery, level_color
-from . import theme
+from . import pointer_page, theme
 from .nav import NavPages
 from .press_watch import PressWatch, outputs
 from .widgets import CapWidget, DpiStagesEditor, MoreSection, TwoLineLabel, form_grid
@@ -641,24 +641,34 @@ class MainWindow(QMainWindow):
         page, lay = self._scroll_page()
         ptr_caps = ptr.capabilities() if ptr else []
         keys = {c.key for c in ptr_caps}
-        main = [c for c in ptr_caps if c.key in ("speed", "scroll_factor")]
-        # MouseForge's own multiplier takes the place of what the desktop can't set
-        main_motion = [c for c in motion.CAPS if (c.key == "sensitivity" and "speed" not in keys)
-                       or (c.key == "scroll" and "scroll_factor" not in keys)]
-        more_ptr = [c for c in ptr_caps if c not in main]
-        more_motion = [c for c in motion.CAPS if c not in main_motion and c.key not in motion.ACCESS]
+        main, self._main_motion = pointer_page.main_caps(ptr_caps)
+        used = {c.key for c in main + self._main_motion}
+        more_ptr = [c for c in ptr_caps if c.key not in used]
+        more_motion = [c for c in motion.CAPS if c.key not in used and c.key not in motion.ACCESS]
         access = [c for c in motion.CAPS if c.key in motion.ACCESS]
-        if not ptr:
-            msg = QLabel("MouseForge can't change this desktop's own pointer settings (it supports KDE Plasma, GNOME, "
-                         "Cinnamon, Budgie, Hyprland, Sway and X11). The multipliers below work everywhere.")
-            msg.setWordWrap(True)
-            lay.addWidget(msg)
+        state = remap_service_state()
+        if self._main_motion and state != "active":
+            what = " and ".join(c.label.lower() for c in self._main_motion).capitalize()
+            lay.addWidget(_banner(f"The remap service is <b>{state}</b>. {what} can only be changed while it runs. "
+                                  f"<br>Start it with: <code>systemctl --user enable --now {SERVICE}</code>", "warn"))
         box = QGroupBox("Speed")
         bl = QVBoxLayout(box)
-        if main:
-            self._add_caps(bl, main, self.ptr_widgets)
-        if main_motion:
-            self._add_caps(bl, main_motion, self.motion_widgets)
+        for caps, store in ((main, self.ptr_widgets), (self._main_motion, self.motion_widgets)):
+            if caps:
+                self._add_caps(bl, caps, store)
+        self.speed_note = QLabel()
+        self.speed_link = QLabel("<a href='how'>How is this applied?</a>")
+        self.speed_how = QLabel(pointer_page.explain(ptr, self._main_motion))
+        self.speed_link.linkActivated.connect(lambda _: self.speed_how.setVisible(self.speed_how.isHidden()))
+        for lab in (self.speed_note, self.speed_link, self.speed_how):
+            lab.setObjectName("hint")
+            lab.setWordWrap(True)
+            lab.setTextFormat(Qt.TextFormat.RichText)
+            bl.addWidget(lab)
+        self.speed_link.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse
+                                                | Qt.TextInteractionFlag.LinksAccessibleByKeyboard)
+        self.speed_note.hide()
+        self.speed_how.hide()
         lay.addWidget(box)
         more = self._more("Pointer", page, lay, [c.label for c in more_ptr + more_motion + access])
         if more_ptr:
@@ -682,7 +692,6 @@ class MainWindow(QMainWindow):
 
         # Buttons tab
         page, lay = self._scroll_page()
-        state = remap_service_state()
         if state != "active":
             lay.addWidget(_banner(
                 f"The remap service is <b>{state}</b>. Button remaps only work while it runs. "
@@ -1523,7 +1532,13 @@ class MainWindow(QMainWindow):
     def _mark_dirty(self, *_):
         """A control changed: apply it once nothing has changed for a moment."""
         if not self._loading:
+            self._update_speed_note()
             self._apply_timer.start()
+
+    def _update_speed_note(self):
+        text = pointer_page.note({k: w.get() for k, w in self.motion_widgets.items()}, self._main_motion)
+        self.speed_note.setText(text)
+        self.speed_note.setVisible(bool(text))
 
     @property
     def dirty(self) -> bool:
@@ -1567,7 +1582,7 @@ class MainWindow(QMainWindow):
         self.page_title.setText(self.tabs.tabText(row))
         subs = {"Performance": "Settings stored on the mouse itself",
                 "Lighting": "Effects, colours and brightness",
-                "Pointer": "How the desktop moves the pointer",
+                "Pointer": "How fast the pointer and the wheel move",
                 "Buttons": "What every button and wheel direction does",
                 "Automation": "Switch profiles automatically per app",
                 "Device": "Hardware details, battery and debugging"}
@@ -1604,6 +1619,7 @@ class MainWindow(QMainWindow):
             mot = motion.full(values.get("motion"))
             for k, w in self.motion_widgets.items():
                 w.set(mot[k])
+            self._update_speed_note()
             self.buttons_map = dict(values.get("buttons", {}))
             self.shift_map = dict(values.get("buttons_shift", {}))
             self.app_rules = copy.deepcopy(values.get("app_buttons") or [])

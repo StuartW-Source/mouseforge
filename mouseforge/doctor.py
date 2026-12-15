@@ -132,7 +132,7 @@ def mouse_checks(mouse, ctx) -> list[Check]:
         out.append(Check(OK, f"Pointer settings via {ctx.pointer.description}"))
     else:
         out.append(Check(INFO, "This desktop's pointer settings can't be changed from here",
-                         "The sensitivity and scroll multipliers (Pointer page) work on any desktop."))
+                         "Pointer and scroll speed still work: MouseForge applies them itself."))
     if who:
         out.append(Check(INFO, f"Button remapping: unavailable while {who.split(' (')[0]} holds the mouse"))
     else:

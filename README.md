@@ -24,7 +24,7 @@ in the app) to see exactly what works on your machine.
 |---|---|
 | <img src="docs/screenshots/buttons.png" alt="A drawing of the mouse with what each button does" width="420"><br>**Buttons:** click a button on the drawing, or press it on your mouse, to remap it | <img src="docs/screenshots/automation.png" alt="Per-app profile rules" width="420"><br>**Automation:** switch profiles per app, window title or Steam game |
 | <img src="docs/screenshots/automation-picker.png" alt="List of presets, open apps and installed apps to pick from" width="320"><br>**Pick an app:** presets for games, what's open now, or anything installed | |
-| <img src="docs/screenshots/pointer.png" alt="Pointer speed, acceleration and scrolling" width="420"><br>**Pointer:** sensitivity, acceleration and scrolling | <img src="docs/screenshots/lighting.png" alt="Razer lighting controls" width="420"><br>**Lighting:** per-zone effects, colours and brightness (Razer via OpenRazer) |
+| <img src="docs/screenshots/pointer.png" alt="Pointer speed, acceleration and scrolling" width="420"><br>**Pointer:** pointer and scroll speed; acceleration and more one click away | <img src="docs/screenshots/lighting.png" alt="Razer lighting controls" width="420"><br>**Lighting:** per-zone effects, colours and brightness (Razer via OpenRazer) |
 | <img src="docs/screenshots/buttons-shift.png" alt="Shift layer mappings" width="420"><br>**Shift layer:** a second set of mappings while a button is held | <img src="docs/screenshots/remap-dialog.png" alt="Macro editor set up for rapid-fire" width="420"><br>**Macros:** sequences, rapid-fire and toggles |
 | <img src="docs/screenshots/tester.png" alt="Mouse tester measuring 4000 Hz" width="420"><br>**Mouse tester:** the real polling rate, DPI accuracy… | <img src="docs/screenshots/tester-clicks.png" alt="Click test flagging a double click" width="420"><br>**…and worn switches that double-click** |
 | <img src="docs/screenshots/buttons-app.png" alt="Per-app button overrides for Firefox" width="420"><br>**In an app:** a few buttons do something else in one app | <img src="docs/screenshots/gesture-dialog.png" alt="Gesture editor with desktop shortcuts" width="420"><br>**Gestures:** hold a button and swipe |
@@ -250,7 +250,8 @@ theme and accent colour.
   - **Performance**: DPI stages (add or remove stages, pick the active one, set colours) and polling rate. More settings: debounce,
     motion sync, onboard slot
   - **Lighting**: effects, colours and brightness
-  - **Pointer**: pointer and scroll speed. More settings: acceleration profile, multipliers that work on any desktop,
+  - **Pointer**: pointer and scroll speed, set in the desktop where it can be and by MouseForge elsewhere (**How is this
+    applied?** says which). More settings: acceleration profile, multipliers that work on any desktop,
     click lock and dwell click
   - **Buttons**: a drawing of your mouse: click a button, or press it on the real mouse, to change what it does (**List** shows a table instead). Any input can be changed (keys, macros, sniper, gestures, tap vs hold…); **Normal** / **While shift is held** for the shift layer; **In an app**
     to make a few buttons do something else in one app (e.g. back = close tab in Firefox) without

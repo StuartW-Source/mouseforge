@@ -261,8 +261,9 @@ def apply(app: QApplication) -> Colors:
     global _current
     pal = app.palette()
     if "Fusion" in QStyleFactory.keys():
-        app.setStyle("Fusion")
-        app.setPalette(pal)          # Fusion would otherwise reset to its own palette
+        app.setStyle("Fusion")       # resets to its own palette; the system's is put back below
     _current = colors_from(pal)
+    pal.setColor(QPalette.ColorRole.Link, QColor(_current.accent))   # the default blue is unreadable on dark
+    app.setPalette(pal)
     app.setStyleSheet(stylesheet(_current))
     return _current

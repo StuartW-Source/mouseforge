@@ -109,8 +109,8 @@ def context_for(mouse) -> DeviceContext:
         ctx.advice = vendors.advice(mouse)
     if not ctx.pointer:
         notes.append("This desktop's own pointer settings can't be changed from here (supported: KDE Plasma, GNOME, "
-                     "Cinnamon, Budgie, Hyprland, Sway and any X11 desktop). The sensitivity and scroll "
-                     "multipliers on the Pointer page work everywhere.")
+                     "Cinnamon, Budgie, Hyprland, Sway and any X11 desktop). Pointer speed and scroll speed "
+                     "still work: MouseForge applies them itself.")
     ctx.notes = notes
     return ctx
 

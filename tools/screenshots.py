@@ -142,7 +142,7 @@ def install_demo_devices(ptr_values):
         def capabilities(self):
             return list(POINTER_CAPS) + [
                 Capability("scroll_factor", "Scroll speed", "float", "pointer", {"min": 0.1, "max": 5.0, "step": 0.1},
-                           help="Lines per wheel notch multiplier (1.0 = default)."),
+                           help="1 is normal speed, 2 is twice as fast."),
                 Capability("middle_emulation", "Middle-click emulation (left+right)", "bool", "pointer")]
 
         def read(self):

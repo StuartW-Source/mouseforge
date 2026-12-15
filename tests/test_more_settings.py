@@ -48,6 +48,7 @@ ONLY_ADVANCED = backend("hardware", [DEBOUNCE], {"debounce": 8})
 PLAIN = backend("hardware", [STAGES, RATE], {"dpi_stages": [{"dpi": 800}], "polling_rate": 1000})
 KDE = backend("pointer", [SPEED, ACCEL, WHEEL], {"speed": 0.0, "accel_profile": "flat", "scroll_factor": 1.0})
 GNOME = backend("pointer", [SPEED, ACCEL], {"speed": 0.0, "accel_profile": "flat"})
+GNOME.name = "gsettings"
 mouse = devices.Mouse(vendor=0x1234, product=0xABCE, name="More mouse", bus=3, group="more")
 devices.detect = lambda include_keyboards=False: [mouse]
 drivers = [FULL, KDE]
@@ -115,7 +116,11 @@ w = window(FULL, GNOME)
 check("still open in a new window", shown(w, "debounce"))
 go(w, "Pointer"); w.more["Pointer"].head.click(); pump()
 check("desktop without scroll speed: the multiplier takes its place", shown(w, "scroll") and not shown(w, "sensitivity"))
+words = w.speed_how.text()
+check("GNOME: pointer by the desktop for all mice, scrolling by MouseForge", "every mouse" in words and
+      "Scroll speed</b> is applied by MouseForge" in words, words)
 w.close()
+A.remap_service_state = lambda: "inactive"
 w = window(None, None); go(w, "Pointer")
 check("desktop without settings: both multipliers shown", shown(w, "scroll") and shown(w, "sensitivity") and
       not shown(w, "dwell"))
@@ -128,6 +133,37 @@ w = window(PLAIN, KDE)
 check("nothing more to show: no section", "Performance" not in w.more)
 w.close()
 
+# --- one pointer speed on every desktop
+def texts(w):
+    return [x.text() for x in w.findChildren(A.QLabel) if x.isVisible()]
+
+
+w = window(FULL, None); go(w, "Pointer")
+check("no desktop settings: same two names", {"Pointer speed", "Scroll speed"} <= set(texts(w)), texts(w))
+check("...and it says the remap service isn't running", any("remap service is <b>inactive" in t for t in texts(w)))
+w.motion_widgets["sensitivity"].set(2.0); w._mark_dirty(); pump(0.8)
+from mouseforge import profiles  # noqa: E402
+prof = profiles.load(mouse.id, profiles.get_active(mouse.id))
+check("...and it's stored as MouseForge's multiplier", prof.get("motion") == {"sensitivity": 2.0}, prof)
+check("no note: the multiplier is the slider itself", not w.speed_note.isVisible())
+w.close()
+KDE.name = "kde-kwin"
+w = window(FULL, KDE); go(w, "Pointer")
+check("KDE: same two names", {"Pointer speed", "Scroll speed"} <= set(texts(w)), texts(w))
+check("KDE: no service banner, nothing here needs it", not any("remap service" in t for t in texts(w)))
+check("explanation hidden until asked", not w.speed_how.isVisible())
+w.speed_link.linkActivated.emit("how"); pump()
+check("...then names the desktop", w.speed_how.isVisible() and "KDE Plasma" in w.speed_how.text(), w.speed_how.text())
+w.speed_link.linkActivated.emit("how"); pump()
+check("...and hides again", not w.speed_how.isVisible())
+check("a hidden multiplier is mentioned", w.speed_note.isVisible() and "2×" in w.speed_note.text(), w.speed_note.text())
+w.motion_widgets["sensitivity"].set(1.0); w._mark_dirty(); pump(0.8)
+check("...until it's back to 1", not w.speed_note.isVisible())
+w.undo(); pump(0.3)
+check("...and again after Undo", w.speed_note.isVisible())
+w.motion_widgets["sensitivity"].set(1.0); w._mark_dirty(); pump(0.8)
+w.close()
+
 # --- the desktop switches between light and dark
 w = window(FULL, KDE)
 go(w, "Pointer")
@@ -136,6 +172,7 @@ w.tabs.widget(0).setProperty("old", True)
 w.ptr_widgets["speed"].set(0.5); w._mark_dirty()      # an edit that hasn't been applied yet
 app.setPalette(QPalette(QColor("#f0f0f0" if was else "#202020"))); pump(0.4)
 check("the window follows a light/dark switch", theme.current().dark != was and not w.tabs.widget(0).property("old"))
+check("links use the accent colour", app.palette().link().color().name() == theme.current().accent)
 check("...and stays on the same page", tabs(w)[w.tabs.currentIndex()] == "Pointer" and w.page_title.text() == "Pointer")
 check("...and keeps an edit made just before", w.ptr_widgets["speed"].get() == 0.5, w.ptr_widgets["speed"].get())
 dlg = QDialog(w); dlg.setModal(True); dlg.show(); pump()
