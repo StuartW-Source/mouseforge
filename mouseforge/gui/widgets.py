@@ -333,6 +333,43 @@ class CapWidget:
             raise ValueError(cap.kind)
 
 
+class MoreSection(QWidget):
+    """"More settings": a heading that shows or hides the less-used settings added to `lay`."""
+
+    toggled = pyqtSignal(bool)
+
+    def __init__(self, names: list[str], opened=False):
+        super().__init__()
+        v = QVBoxLayout(self)
+        v.setContentsMargins(0, 8, 0, 0)
+        row = QHBoxLayout()
+        self.head = QPushButton()
+        self.head.setObjectName("more")
+        self.head.setCheckable(True)
+        self.head.setChecked(opened)
+        self.names = QLabel(", ".join(names))
+        self.names.setObjectName("hint")
+        self.names.setWordWrap(True)
+        row.addWidget(self.head)
+        row.addWidget(self.names, 1)
+        v.addLayout(row)
+        self.body = QWidget()
+        self.lay = QVBoxLayout(self.body)
+        self.lay.setContentsMargins(0, 0, 0, 0)
+        v.addWidget(self.body)
+        self._show(opened)
+        self.head.toggled.connect(self._show)
+        self.head.toggled.connect(self.toggled)
+
+    def is_open(self) -> bool:
+        return self.head.isChecked()
+
+    def _show(self, on: bool):
+        self.head.setText(("▾" if on else "▸") + "  More settings")
+        self.names.setVisible(not on)
+        self.body.setVisible(on)
+
+
 def form_grid(parent_layout):
     g = QGridLayout()
     g.setColumnStretch(1, 1)

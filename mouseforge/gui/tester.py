@@ -103,8 +103,8 @@ class MouseTester(QDialog):
         # clicks
         w = QWidget(); f = QVBoxLayout(w)
         f.addWidget(QLabel("Click each button normally for a while. Worn switches sometimes register one click as "
-                           "two: those show up as suspicious double clicks. Raising the click debounce (Advanced "
-                           "tab, where supported) usually fixes it.", wordWrap=True))
+                           "two: those show up as suspicious double clicks. Raising the click debounce "
+                           "(Performance → More settings, where supported) usually fixes it.", wordWrap=True))
         row = QHBoxLayout()
         row.addWidget(QLabel("Flag a press that comes sooner than"))
         self.threshold = QSpinBox()

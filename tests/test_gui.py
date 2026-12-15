@@ -56,7 +56,7 @@ try:
     tabs = lambda: [w.tabs.tabText(i) for i in range(w.tabs.count())]  # noqa: E731
     n_real = len(real())
     if n_real:   # CI runners have no mice; the simulated ones are then listed first
-        check("real mouse first: no Lighting page, has Advanced", "Lighting" not in tabs() and "Advanced" in tabs(),
+        check("real mouse first: no Lighting page, has More settings", "Lighting" not in tabs() and "Performance" in w.more,
               tabs())
     check("page title follows the sidebar", w.page_title.text() == tabs()[w.tabs.currentIndex()])
     w.tabs.setCurrentIndex(tabs().index("Buttons")); pump(0.1)

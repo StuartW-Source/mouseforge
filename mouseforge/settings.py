@@ -26,6 +26,7 @@ DEFAULTS = {
     },
     "ui": {
         "buttons_view": "mouse",  # Buttons page: mouse (drawing) | list (table)
+        "more_open": [],          # pages whose "More settings" section is open
     },
     "debug": {
         "live_hz": False,         # live polling-rate readout in the main window + activity log

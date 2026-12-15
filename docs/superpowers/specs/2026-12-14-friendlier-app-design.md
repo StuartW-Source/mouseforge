@@ -160,6 +160,10 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
   - Pointer: Pointer speed, scroll speed. (More: acceleration profile, the multipliers, accessibility)
   - Device: battery, connection, driver status. (More/Technical: ids, event nodes, firmware)
 
+- As built: the Advanced page is gone (its settings are Performance → More settings); a driver's own
+  "performance" settings stay in view; Device keeps its Technical details box until part 7, with on-screen
+  display and debug under More settings; Lighting, Buttons and Automation are unchanged.
+
 ### 6. One pointer speed (Pointer page)
 
 - **Pointer speed** slider: on desktops MouseForge can configure, it sets the desktop's own speed; on

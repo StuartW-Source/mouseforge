@@ -26,7 +26,7 @@ from .battery import BatteryMonitor, badge_icon, describe as describe_battery, l
 from . import theme
 from .nav import NavPages
 from .press_watch import PressWatch, outputs
-from .widgets import CapWidget, DpiStagesEditor, TwoLineLabel, form_grid
+from .widgets import CapWidget, DpiStagesEditor, MoreSection, TwoLineLabel, form_grid
 
 DRIVERS = {"glorious-core2": "Glorious driver", "openrazer": "OpenRazer"}   # others go by their own name
 SERVICE = "mouseforge-remap.service"
@@ -69,6 +69,10 @@ def remap_service_state() -> str:
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
+        self._colors = theme.current()   # what this window was built with
+        self._theme_timer = QTimer(self)
+        self._theme_timer.setSingleShot(True)
+        self._theme_timer.timeout.connect(self._follow_theme)
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(app_icon())
         self.resize(1060, 760)
@@ -509,6 +513,34 @@ class MainWindow(QMainWindow):
         sa.setWidget(page)
         return sa, lay
 
+    def _more(self, page: str, scroll, lay, names: list[str]) -> QVBoxLayout:
+        """Add a "More settings" section to a page, open or closed as it was left; returns its layout."""
+        stored = settings.load()["ui"]["more_open"]
+        sec = self.more[page] = MoreSection(names, isinstance(stored, list) and page in stored)
+
+        def toggled(on):
+            c = settings.load()
+            pages = c["ui"]["more_open"] if isinstance(c["ui"]["more_open"], list) else []
+            c["ui"]["more_open"] = [p for p in pages if p != page] + ([page] if on else [])
+            settings.save(c)
+            if on:   # near the bottom of the page it would otherwise open out of sight
+                QTimer.singleShot(0, reveal)
+
+        def reveal():
+            bar, bottom = scroll.verticalScrollBar(), sec.y() + sec.height()
+            if bottom > bar.value() + scroll.viewport().height():
+                bar.setValue(min(sec.y(), bottom - scroll.viewport().height()))
+        sec.toggled.connect(toggled)
+        lay.addWidget(sec)
+        return sec.lay
+
+    def _caps_box(self, lay, title: str, caps, store) -> QVBoxLayout:
+        box = QGroupBox(title)
+        bl = QVBoxLayout(box)
+        self._add_caps(bl, caps, store)
+        lay.addWidget(box)
+        return bl
+
     def _add_caps(self, lay, caps, store):
         g = form_grid(lay)
         row = 0
@@ -536,6 +568,7 @@ class MainWindow(QMainWindow):
         self._clear_tabs()
         self.hw_widgets, self.ptr_widgets, self.dpi_editor = {}, {}, None
         self.motion_widgets, self.learned_buttons = {}, []
+        self.more: dict[str, MoreSection] = {}
         self.battery_graph = self.battery_history = None   # rebuilt with the Device page
         ctx = self.ctx
         hw, ptr = ctx.hardware, ctx.pointer
@@ -585,13 +618,13 @@ class MainWindow(QMainWindow):
                 lay.addWidget(box)
             rest = [c for c in perf if c.key not in ("dpi_stages", "active_stage")]
             if rest:
-                box = QGroupBox("Polling and response")
-                bl = QVBoxLayout(box)
-                self._add_caps(bl, rest, self.hw_widgets)
-                lay.addWidget(box)
+                self._caps_box(lay, "Polling and response", rest, self.hw_widgets)
+            if adv:
+                into = self._more("Performance", page, lay, [c.label for c in adv]) if perf else lay
+                self._caps_box(into, "Fine-tuning on the mouse", adv, self.hw_widgets)
         else:
             lay.addWidget(QLabel("This mouse has no hardware driver, so DPI and polling rate can't be changed on the "
-                                 "device.\nUse the Pointer tab to adjust sensitivity in software."))
+                                 "device.\nUse the Pointer page to adjust sensitivity in software."))
         self.tabs.addTab(page, QIcon.fromTheme("speedometer", QIcon.fromTheme("input-mouse")), "Performance")
 
         # Lighting tab
@@ -606,35 +639,45 @@ class MainWindow(QMainWindow):
 
         # Pointer tab
         page, lay = self._scroll_page()
-        if ptr:
-            box = QGroupBox("Desktop pointer settings")
-            bl = QVBoxLayout(box)
-            self._add_caps(bl, ptr.capabilities(), self.ptr_widgets)
-            lay.addWidget(box)
-            tip = QLabel("Tip: effective sensitivity = hardware DPI × pointer speed. For consistent aim, pick your DPI "
-                         "on the Performance tab and use a <b>flat</b> profile with speed 0.")
-            tip.setWordWrap(True)
-            tip.setTextFormat(Qt.TextFormat.RichText)
-            tip.setObjectName("hint")
-            lay.addWidget(tip)
-        else:
+        ptr_caps = ptr.capabilities() if ptr else []
+        keys = {c.key for c in ptr_caps}
+        main = [c for c in ptr_caps if c.key in ("speed", "scroll_factor")]
+        # MouseForge's own multiplier takes the place of what the desktop can't set
+        main_motion = [c for c in motion.CAPS if (c.key == "sensitivity" and "speed" not in keys)
+                       or (c.key == "scroll" and "scroll_factor" not in keys)]
+        more_ptr = [c for c in ptr_caps if c not in main]
+        more_motion = [c for c in motion.CAPS if c not in main_motion and c.key not in motion.ACCESS]
+        access = [c for c in motion.CAPS if c.key in motion.ACCESS]
+        if not ptr:
             msg = QLabel("MouseForge can't change this desktop's own pointer settings (it supports KDE Plasma, GNOME, "
                          "Cinnamon, Budgie, Hyprland, Sway and X11). The multipliers below work everywhere.")
             msg.setWordWrap(True)
             lay.addWidget(msg)
-        box = QGroupBox("Applied by MouseForge (any desktop)")
+        box = QGroupBox("Speed")
         bl = QVBoxLayout(box)
-        self._add_caps(bl, [c for c in motion.CAPS if c.key not in motion.ACCESS], self.motion_widgets)
+        if main:
+            self._add_caps(bl, main, self.ptr_widgets)
+        if main_motion:
+            self._add_caps(bl, main_motion, self.motion_widgets)
         lay.addWidget(box)
-        box = QGroupBox("Accessibility (any desktop)")
-        bl = QVBoxLayout(box)
-        self._add_caps(bl, [c for c in motion.CAPS if c.key in motion.ACCESS], self.motion_widgets)
+        more = self._more("Pointer", page, lay, [c.label for c in more_ptr + more_motion + access])
+        if more_ptr:
+            self._caps_box(more, "Desktop pointer settings", more_ptr, self.ptr_widgets)
+        if "accel_profile" in keys:
+            tip = QLabel("Tip: effective sensitivity = hardware DPI × pointer speed. For consistent aim, pick your DPI "
+                         "on the Performance page and use a <b>flat</b> profile with speed 0.")
+            tip.setWordWrap(True)
+            tip.setTextFormat(Qt.TextFormat.RichText)
+            tip.setObjectName("hint")
+            more.addWidget(tip)
+        if more_motion:
+            self._caps_box(more, "Applied by MouseForge (any desktop)", more_motion, self.motion_widgets)
+        bl = self._caps_box(more, "Accessibility (any desktop)", access, self.motion_widgets)
         tip = QLabel("<small>For slow, precise pointing, set a button to <b>Sniper</b> with <b>Toggle</b> ticked "
                      "on the Buttons page: one press for precision mode, another to go back.</small>")
         tip.setWordWrap(True)
         tip.setTextFormat(Qt.TextFormat.RichText)
         bl.addWidget(tip)
-        lay.addWidget(box)
         self.tabs.addTab(page, QIcon.fromTheme("transform-move"), "Pointer")
 
         # Buttons tab
@@ -755,15 +798,6 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.automation)
         self.tabs.addTab(page, QIcon.fromTheme("system-run"), "Automation")
 
-        # Advanced tab
-        if adv:
-            page, lay = self._scroll_page()
-            box = QGroupBox("Advanced hardware settings")
-            bl = QVBoxLayout(box)
-            self._add_caps(bl, adv, self.hw_widgets)
-            lay.addWidget(box)
-            self.tabs.addTab(page, QIcon.fromTheme("configure"), "Advanced")
-
         # Info tab
         page, lay = self._scroll_page()
         hwbox = QGroupBox("Technical details")
@@ -780,9 +814,10 @@ class MainWindow(QMainWindow):
         lay.addWidget(hwbox)
         lay.addWidget(self._battery_history_box())
         lay.addWidget(self._battery_settings_box())
-        lay.addWidget(self._osd_box())
         lay.addWidget(self._startup_box())
-        lay.addWidget(self._debug_box())
+        more = self._more("Device", page, lay, ["On-screen display", "Debug"])
+        more.addWidget(self._osd_box())
+        more.addWidget(self._debug_box())
         self.tabs.addTab(page, QIcon.fromTheme("help-about"), "Device")
         self._fill_info(probe=False)
 
@@ -1100,18 +1135,31 @@ class MainWindow(QMainWindow):
     def changeEvent(self, e):
         if e.type() == QEvent.Type.ActivationChange:
             self._watch_presses()
-        if e.type() == QEvent.Type.ApplicationPaletteChange and not getattr(self, "_retheming", False):
-            app = QApplication.instance()
-            fresh = theme.colors_from(app.palette())
-            if (fresh.dark, fresh.accent) != (theme.current().dark, theme.current().accent):
-                self._retheming = True
-                try:
-                    theme.apply(app)
-                    if self.ctx:
-                        self._device_changed(self.device_combo.currentIndex())   # rebuild notices in new colours
-                finally:
-                    self._retheming = False
         super().changeEvent(e)
+
+    def event(self, e):
+        if e.type() == QEvent.Type.ApplicationPaletteChange:   # Qt doesn't pass this one to changeEvent
+            self._theme_timer.start(0)
+        return super().event(e)
+
+    def _follow_theme(self):
+        """The desktop switched between light and dark, or changed its accent colour."""
+        app = QApplication.instance()
+        fresh = theme.colors_from(app.palette())
+        if fresh == self._colors:
+            return
+        if QApplication.activeModalWidget():   # rebuilding the pages would pull them from under the dialog
+            self._theme_timer.start(1000)
+            return
+        page = self.tabs.tabText(self.tabs.currentIndex())
+        if self.ctx:
+            self.apply()
+        self._colors = theme.apply(app)
+        if self.ctx:
+            self._device_changed(self.device_combo.currentIndex())   # rebuild the pages in the new colours
+            names = [self.tabs.tabText(i) for i in range(self.tabs.count())]
+            if page in names:
+                self.tabs.setCurrentIndex(names.index(page))
 
     def showEvent(self, e):
         super().showEvent(e)
@@ -1522,7 +1570,6 @@ class MainWindow(QMainWindow):
                 "Pointer": "How the desktop moves the pointer",
                 "Buttons": "What every button and wheel direction does",
                 "Automation": "Switch profiles automatically per app",
-                "Advanced": "Fine-tuning stored on the mouse",
                 "Device": "Hardware details, battery and debugging"}
         self.page_sub.setText(subs.get(self.tabs.tabText(row), ""))
         self._watch_presses()

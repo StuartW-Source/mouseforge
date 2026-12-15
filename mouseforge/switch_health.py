@@ -141,7 +141,7 @@ def warnings(device_id: str) -> list[str]:
         new = " It was fine in earlier tests, so this is new." if a["was_ok"] else ""
         if a["level"] == "worn":
             lines.append(f"{what}: {rate}. The switch is likely wearing out.{new} Raising the click debounce "
-                         "(Advanced page, where supported) hides it; replacing the switch fixes it.")
+                         "(Performance → More settings, where supported) hides it; replacing the switch fixes it.")
         else:
             lines.append(f"{what}: {rate}. Occasional double clicks.{new} Test again in a while to see if it's "
                          "getting worse.")

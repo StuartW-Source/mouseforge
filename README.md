@@ -245,18 +245,20 @@ theme and accent colour.
 
 - **Sidebar:** the connected mouse (with its battery and active profile; the pencil gives it a nickname), the pages, and **Test mouse**,
   **Setup check** and **Activity** (the log) at the bottom.
-- **Pages:** only the ones your mouse supports appear.
-  - **Performance**: DPI stages (add or remove stages, pick the active one, set colours) and polling rate
+- **Pages:** only the ones your mouse supports appear. Each shows the settings most people want; **More settings** holds
+  the rest, and stays open on the pages where you leave it open.
+  - **Performance**: DPI stages (add or remove stages, pick the active one, set colours) and polling rate. More settings: debounce,
+    motion sync, onboard slot
   - **Lighting**: effects, colours and brightness
-  - **Pointer**: sensitivity, acceleration profile, scrolling
+  - **Pointer**: pointer and scroll speed. More settings: acceleration profile, multipliers that work on any desktop,
+    click lock and dwell click
   - **Buttons**: a drawing of your mouse: click a button, or press it on the real mouse, to change what it does (**List** shows a table instead). Any input can be changed (keys, macros, sniper, gestures, tap vs hold…); **Normal** / **While shift is held** for the shift layer; **In an app**
     to make a few buttons do something else in one app (e.g. back = close tab in Firefox) without
     switching profile
   - **Automation**: per-app profile rules; pick presets (any Steam game), open or installed apps, and games from a list
-  - **Advanced**: debounce, motion sync, onboard slot
   - **Device**: hardware details (**Query device** reads firmware and battery), a 7-day battery graph with
-    the estimated time left, battery alerts, on-screen
-    display (a popup when a mouse button changes DPI, profile, sniper or shift layer), debug readout
+    the estimated time left and battery alerts. More settings: on-screen display (a popup when a mouse button changes
+    DPI, profile, sniper or shift layer) and debug readout
 - **Profile:** the **Profile:** dropdown at the top right shows the one in use and applies a profile when you pick it, and **⋯** holds
   Save as new, Duplicate, Rename, Export, Import and Delete.
 - **Changes apply by themselves** and are saved in the profile in use. **Undo** on the message that appears,
