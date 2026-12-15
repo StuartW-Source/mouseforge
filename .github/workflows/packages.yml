@@ -19,7 +19,7 @@ env:
   # suites that don't need /dev/uinput or real mice
   SUITES: >-
     test_desktops test_osd test_appbuttons test_battery_history test_recorder test_steam test_chords
-    test_sharing test_sens test_hand test_access test_switch_health test_mouse_names test_apps test_autoapply test_buttons_view test_more_settings test_device_page test_macro_editor test_welcome test_gui test_edges
+    test_sharing test_sens test_hand test_access test_switch_health test_mouse_names test_apps test_autoapply test_buttons_view test_more_settings test_device_page test_macro_editor test_welcome test_detect test_gui test_edges
 
 jobs:
   deb:

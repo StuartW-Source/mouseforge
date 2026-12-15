@@ -40,7 +40,8 @@ whatever its brand, and whether it's wired, on a wireless receiver or Bluetooth 
 a trackball, a vertical mouse or a laptop TrackPoint. That covers:
 - **Every button the mouse sends to the computer**, including buttons 9-16 and up, which have no standard
   names, and MMO side-panel buttons that arrive as keyboard keys. **Detect a button…** (or
-  `mouseforge debug buttons`) finds them: press the button and it's added to the list.
+  `mouseforge debug buttons`) names whatever you press and says what it does; from there you can change
+  it, which also adds it to the page.
 - **Sensitivity and scroll multipliers** applied by MouseForge itself. They work on every desktop, even
   ones with no pointer settings of their own, and give per-mouse control where the desktop only has one
   global setting (GNOME).

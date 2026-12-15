@@ -758,8 +758,8 @@ class MainWindow(QMainWindow):
         self._set_buttons_view(settings.load()["ui"]["buttons_view"], remember=False)
         detect_row = QHBoxLayout()
         detect = QPushButton("Detect a button…")
-        detect.setToolTip("Press any button to find it, including buttons that send keyboard keys "
-                          "(MMO side panels) or have no standard name")
+        detect.setToolTip("Press any button to see which one it is and what it does, including buttons "
+                          "that send keyboard keys (MMO side panels) or have no standard name")
         detect.clicked.connect(self._detect_button)
         detect_row.addWidget(detect)
         detect_row.addStretch()
@@ -1508,8 +1508,17 @@ class MainWindow(QMainWindow):
     def _detect_button(self):
         if not self.ctx:
             return
-        from .detect import DetectButtonDialog
-        dlg = DetectButtonDialog(self, self.ctx.mouse)
+        from .detect import NORMAL, DetectButtonDialog
+        rule = self.app_rules[self.editing_app] if self.editing_app is not None else None
+        where = (f"In {self._app_label(rule)}: " if rule else "While shift is held: " if self.editing_shift else "")
+
+        def about(code):   # in the view the page shows, which is also the one "Change" edits
+            e = self._entry(code, "", rule)
+            return (where + e.text if where else NORMAL if e.kind == "default" else f"Set to: {e.text}",
+                    e.kind != "locked")
+
+        self.apply()   # what the service does is what's shown
+        dlg = DetectButtonDialog(self, self.ctx.mouse, self.buttons_map, self.chord_list, about)
         if not dlg.exec() or not dlg.result_name:
             return
         name = dlg.result_name
