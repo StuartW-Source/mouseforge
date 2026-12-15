@@ -2,11 +2,33 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (QButtonGroup, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox, QGridLayout,
                              QHBoxLayout, QLabel, QPushButton, QRadioButton, QSlider, QSpinBox, QToolButton,
                              QVBoxLayout, QWidget)
+
+
+class _WheelGuard(QObject):
+    """Changes apply by themselves, so scrolling a page must not change the control under the pointer:
+    the wheel only works on a control that has focus, and scrolls the page otherwise."""
+
+    def eventFilter(self, w, ev):
+        if ev.type() == QEvent.Type.Wheel and not w.hasFocus():
+            ev.ignore()
+            return True
+        return False
+
+
+_guard = None
+
+
+def guard_wheel(w):
+    global _guard
+    if _guard is None:
+        _guard = _WheelGuard()
+    w.setFocusPolicy(Qt.FocusPolicy.StrongFocus)   # the default also takes focus from the wheel itself
+    w.installEventFilter(_guard)
 
 
 class ColorButton(QToolButton):
@@ -92,6 +114,7 @@ class DpiStagesEditor(QWidget):
         spin.setFixedWidth(130)
         spin.setValue(int(stage.get("dpi", 800)))
         spin.setKeyboardTracking(False)
+        guard_wheel(spin)
         spin.valueChanged.connect(self.changed.emit)
         h.addWidget(radio)
         h.addWidget(num)
@@ -176,9 +199,13 @@ class FloatSlider(QWidget):
         self.spin.setSingleStep(step)
         self.spin.setDecimals(2)
         self.spin.setFixedWidth(90)
+        self.spin.setKeyboardTracking(False)
+        guard_wheel(self.slider)
+        guard_wheel(self.spin)
         h.addWidget(self.slider, 1)
         h.addWidget(self.spin)
         self.slider.valueChanged.connect(lambda v: self._from_slider(v))
+        self.slider.sliderReleased.connect(self.changed.emit)
         self.spin.valueChanged.connect(lambda v: self._from_spin(v))
         self._lock = False
 
@@ -188,7 +215,8 @@ class FloatSlider(QWidget):
         self._lock = True
         self.spin.setValue(self.lo + v * self.step)
         self._lock = False
-        self.changed.emit()
+        if not self.slider.isSliderDown():   # while dragging, only the release counts
+            self.changed.emit()
 
     def _from_spin(self, v):
         if self._lock:
@@ -228,6 +256,7 @@ class CapWidget:
             if p.get("off"):
                 self.w.setSpecialValueText(p["off"])   # shown at the minimum (0)
             self.w.setKeyboardTracking(False)
+            guard_wheel(self.w)
             self.w.valueChanged.connect(on_change)
             self.get = self.w.value
             self.set = lambda v: self.w.setValue(int(v))
@@ -238,6 +267,7 @@ class CapWidget:
             self.set = self.w.set
         elif cap.kind == "choice":
             self.w = QComboBox()
+            guard_wheel(self.w)
             for val, label in p["options"]:
                 self.w.addItem(label, val)
             self.w.currentIndexChanged.connect(on_change)

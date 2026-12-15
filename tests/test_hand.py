@@ -122,6 +122,7 @@ class Win(QObject):
         super().__init__()
         self.battery, self.mice, self.ctx, self.lines = Battery(), [m], ctx, []
         self.ptr_widgets, self._loading = {"left_handed": Widget()}, False
+        self._base = {"pointer": {"left_handed": None}}
 
     def say(self, line):
         self.lines.append(line)
@@ -144,4 +145,5 @@ hand[0].trigger()
 check("and back", ctx.pointer.state["left_handed"] is False and shown[-1] == ("handed", "Right-handed"))
 check("OSD kind exists and is on by default", "handed" in osd.KINDS and osd.KINDS["handed"][1] and
       settings.load() is not None)
+check("the window doesn't count it as a change to apply", win._base["pointer"]["left_handed"] is win.ptr_widgets["left_handed"].value)
 check.finish()

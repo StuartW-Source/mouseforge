@@ -120,6 +120,9 @@ opening it shows a list in sections, each entry with icon, name and a grey one-l
   applied batch, a stack of the last 20 kept for the session) and applies it.
 - The Save button and "Unapplied changes" bar go. The `⋯` menu keeps: Save as new profile…, Rename,
   Duplicate, Delete, Import/Export, Library.
+- Only the settings that changed are stored and sent, so a buttons-only profile stays that way. Undo is also
+  Ctrl+Z and in the `⋯` menu, which gains "Send all settings again" for mice that can't report their settings.
+- The mouse wheel only changes a control that has focus, so scrolling a page can't change the mouse.
 - If applying fails (device unplugged, driver error), the toast turns red with the reason and the
   change stays in the profile, marked "not applied — will retry when the mouse is back".
 

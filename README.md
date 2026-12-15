@@ -257,10 +257,11 @@ theme and accent colour.
   - **Device**: hardware details (**Query device** reads firmware and battery), a 7-day battery graph with
     the estimated time left, battery alerts, on-screen
     display (a popup when a mouse button changes DPI, profile, sniper or shift layer), debug readout
-- **Profile:** the dropdown at the top right applies a profile when you pick it, **Save** stores your current
-  settings in it, and **⋯** holds Save as new, Duplicate, Rename, Export, Import and Delete.
-- **Apply:** changes are made first and sent when you press **Apply** on the bar that appears; **Revert**
-  discards them.
+- **Profile:** the dropdown at the top right applies a profile when you pick it, and **⋯** holds
+  Save as new, Duplicate, Rename, Export, Import and Delete.
+- **Changes apply by themselves** and are saved in the profile in use. **Undo** on the message that appears,
+  or **Ctrl+Z**, takes back the last change (up to 20). If the mouse is asleep or unplugged, the change is
+  kept and sent when it's back.
 
 **Tray icon**:
 - left-click shows or hides the window

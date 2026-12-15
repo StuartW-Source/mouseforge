@@ -150,7 +150,7 @@ check("switching profile shows its (empty) buttons", "BTN_SIDE" not in w.buttons
 w.delete_profile(); app.processEvents()
 check("Delete", "Gaming copy" not in profiles.list_profiles(fake.id))
 w.load_current(); app.processEvents()
-check("Revert with no active profile doesn't crash", True)
+check("Reloading with no active profile doesn't crash", True)
 tray = A.Tray(w)
 tray.rebuild(); app.processEvents()
 check("tray menu lists the profiles", any(act.text() == "Game time" for act in tray.menu.actions()))
@@ -164,7 +164,7 @@ w2 = A.MainWindow(); w2.show(); app.processEvents()
 check("window with no mouse: no pages, clear message", w2.tabs.count() == 0 and "No mouse" in w2.device_name.text())
 t2 = A.Tray(w2); t2.rebuild(); t2.cycle(); t2.update_battery(); app.processEvents()
 check("tray with no mouse doesn't crash", True)
-w2.show_tester(); w2.save_profile(); w2.apply(); app.processEvents()
+w2.show_tester(); w2.apply(); w2.undo(); w2.send_all(); app.processEvents()
 check("buttons that need a mouse are harmless without one", True)
 
 # Python <= 3.12's argparse leaves optional positionals empty when an option comes first

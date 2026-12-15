@@ -68,10 +68,9 @@ try:
     w.hw_widgets["logo_effect"].set("breathing")
     w.hw_widgets["logo_color"].set("#3366ff")
     w._mark_dirty()
-    check("unapplied changes show the floating Apply bar", w.apply_bar.isVisible())
-    w.apply(); pump(0.2)
-    check("Apply reaches the device", '["setLogoBreathSingle", [51, 102, 255]]' in open(log).read())
-    check("after Apply: bar hidden, toast shown", not w.apply_bar.isVisible() and w.toast.isVisible())
+    pump(1.0)
+    check("a change reaches the device by itself", '["setLogoBreathSingle", [51, 102, 255]]' in open(log).read())
+    check("...and a toast offers Undo", w.toast.isVisible() and "undo" in w.toast.text(), w.toast.text())
     w.device_combo.setCurrentIndex(n_real + 1); pump()
     texts = " ".join(lab.text() for lab in w.findChildren(A.QLabel) if lab.isVisible())
     check("Zowie: honest 'no Linux driver' advice", "Zowie" in texts and "buttons" in texts)
@@ -108,7 +107,7 @@ try:
     check("Activity button shows the log", w.log.isVisible())
     menu = w.btn_more.menu()
     check("profile menu has every action", {a.text() for a in menu.actions() if a.text()} >=
-          {"Save as new profile…", "Duplicate…", "Rename…", "Share…", "Export to file…",
+          {"Undo last change", "Send all settings again", "Save as new profile…", "Duplicate…", "Rename…", "Share…", "Export to file…",
            "Import (code, link or file)…", "Profile library…", "Delete…"})
 
     def closer():

@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 from pathlib import Path
 
@@ -83,6 +84,25 @@ def save(device_id: str, name: str, *, device_name: str = "", hardware: dict | N
     p = profile_path(device_id, name)
     paths.write_json(p, data)
     return p
+
+
+def merge_changes(data: dict, old: dict, new: dict) -> dict:
+    """`data` with the differences between `old` and `new` put onto it: key by key, or whole lists for
+    app_buttons and chords. Everything that didn't change is left as it is in `data`."""
+    out, gone = copy.deepcopy(data), object()
+    for part in ("hardware", "pointer", "buttons", "buttons_shift", "motion"):
+        a, b = old.get(part) or {}, new.get(part) or {}
+        for k in {**a, **b}:
+            if a.get(k, gone) == b.get(k, gone):
+                continue
+            if k in b:
+                out.setdefault(part, {})[k] = copy.deepcopy(b[k])
+            else:
+                out.get(part, {}).pop(k, None)
+    for part in ("app_buttons", "chords"):
+        if (old.get(part) or []) != (new.get(part) or []):
+            out[part] = copy.deepcopy(new.get(part) or [])
+    return out
 
 
 def delete(device_id: str, name: str) -> bool:

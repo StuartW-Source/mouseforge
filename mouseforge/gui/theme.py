@@ -230,8 +230,7 @@ QScrollBar::handle:horizontal {{ background: {c.border}; border-radius: 3px; min
 QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
 QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
 
-/* floating apply bar, toast, activity drawer */
-QFrame#applyBar {{ background: {c.card}; border: 1px solid {c.border}; border-radius: 16px; }}
+/* toast, activity drawer */
 QLabel#toast {{ background: {c.card}; border: 1px solid {c.border}; border-radius: 12px; padding: 7px 14px; }}
 QPlainTextEdit#activity {{ font-family: monospace; font-size: 9pt; }}
 QDialogButtonBox QPushButton {{ min-width: 80px; }}

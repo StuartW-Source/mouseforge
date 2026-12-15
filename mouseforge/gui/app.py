@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import html
 import os
 import shutil
@@ -9,7 +10,7 @@ import subprocess
 import sys
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtGui import QAction, QActionGroup, QGuiApplication, QIcon
+from PyQt6.QtGui import QAction, QActionGroup, QGuiApplication, QIcon, QKeySequence
 from PyQt6.QtWidgets import (QApplication, QCheckBox, QListWidget, QStackedWidget, QComboBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog,
                              QLabel, QMainWindow, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
                              QSizePolicy, QSpinBox, QSystemTrayIcon, QTableWidget, QTableWidgetItem, QToolButton,
@@ -26,6 +27,10 @@ from .nav import NavPages
 from .widgets import CapWidget, DpiStagesEditor, form_grid
 
 SERVICE = "mouseforge-remap.service"
+APPLY_DELAY = 400        # ms without another change before changes are applied
+UNDO_STEPS = 20
+RETRY_FIRST, RETRY_MAX = 5000, 60000   # ms between tries when the mouse doesn't take a change
+PARTS = ("hardware", "pointer", "buttons", "buttons_shift", "motion", "app_buttons", "chords")
 
 
 _ICON = None
@@ -76,8 +81,18 @@ class MainWindow(QMainWindow):
         self.app_rules: list[dict] = []           # per-app button overrides of this profile
         self.editing_app: int | None = None       # index into app_rules while the "In an app" view is shown
         self.chord_list: list[dict] = []          # two-button chords of this profile
-        self.dirty = False
         self._loading = False
+        self._base: dict | None = None            # what the controls showed when they matched the mouse
+        self._undo: list[dict] = []               # applied changes, newest last
+        self._unsent: dict[str, dict] = {}        # mouse id -> settings it didn't take yet
+        self._apply_timer = QTimer(self)
+        self._apply_timer.setSingleShot(True)
+        self._apply_timer.setInterval(APPLY_DELAY)
+        self._apply_timer.timeout.connect(self.apply)
+        self._retry_timer = QTimer(self)
+        self._retry_timer.setSingleShot(True)
+        self._retry_timer.setInterval(RETRY_FIRST)
+        self._retry_timer.timeout.connect(self._retry)
         self.tray = None
         self.really_quit = False
         self.automation: AutomationTab | None = None
@@ -213,15 +228,19 @@ class MainWindow(QMainWindow):
         self.profile_combo.setToolTip("Profile: picking one applies it")
         self.profile_combo.activated.connect(self._profile_selected)
         head.addWidget(self.profile_combo, 0, Qt.AlignmentFlag.AlignVCenter)
-        self.btn_save = QPushButton("Save")
-        self.btn_save.setToolTip("Store the current settings in the selected profile")
-        self.btn_save.clicked.connect(self.save_profile)
-        head.addWidget(self.btn_save, 0, Qt.AlignmentFlag.AlignVCenter)
         self.btn_more = QToolButton()
         self.btn_more.setText("⋯")
         self.btn_more.setToolTip("More profile actions")
         self.btn_more.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         more = QMenu(self.btn_more)
+        self.act_undo = more.addAction(QIcon.fromTheme("edit-undo"), "Undo last change", self.undo)
+        self.act_undo.setShortcut(QKeySequence(QKeySequence.StandardKey.Undo))
+        self.addAction(self.act_undo)   # so Ctrl+Z works without opening the menu
+        more.aboutToShow.connect(lambda: self.act_undo.setEnabled(bool(self._undo) or self.dirty))
+        more.aboutToHide.connect(lambda: self.act_undo.setEnabled(True))
+        act = more.addAction(QIcon.fromTheme("view-refresh"), "Send all settings again", self.send_all)
+        act.setToolTip("If the mouse doesn't do what MouseForge shows")
+        more.addSeparator()
         self.btn_saveas = more.addAction(QIcon.fromTheme("document-save-as"), "Save as new profile…",
                                          self.save_profile_as)
         self.act_dup = more.addAction(QIcon.fromTheme("edit-copy"), "Duplicate…", self.duplicate_profile)
@@ -255,7 +274,7 @@ class MainWindow(QMainWindow):
         self.log.setVisible(False)
         ml.addWidget(self.log)
 
-        # footer: debug readout + toast on the left, floating apply bar on the right
+        # footer: debug readout + toast
         foot = QHBoxLayout()
         foot.setSpacing(10)
         self.debug_label = QLabel()
@@ -269,28 +288,12 @@ class MainWindow(QMainWindow):
         self.toast.setObjectName("toast")
         self.toast.setTextFormat(Qt.TextFormat.RichText)
         self.toast.setVisible(False)
+        self.toast.linkActivated.connect(self._toast_link)
         foot.addWidget(self.toast)
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(lambda: self.toast.setVisible(False))
         foot.addStretch()
-        self.apply_bar = QFrame()
-        self.apply_bar.setObjectName("applyBar")
-        abl = QHBoxLayout(self.apply_bar)
-        abl.setContentsMargins(16, 8, 8, 8)
-        abl.setSpacing(8)
-        self.status = QLabel("Unapplied changes")
-        abl.addWidget(self.status)
-        self.btn_revert = QPushButton("Revert")
-        self.btn_revert.clicked.connect(self.load_current)
-        abl.addWidget(self.btn_revert)
-        self.btn_apply = QPushButton("Apply")
-        self.btn_apply.setObjectName("primary")
-        self.btn_apply.setDefault(True)
-        self.btn_apply.clicked.connect(self.apply)
-        abl.addWidget(self.btn_apply)
-        self.apply_bar.setVisible(False)
-        foot.addWidget(self.apply_bar)
         ml.addLayout(foot)
         root.addWidget(content, 1)
 
@@ -337,9 +340,11 @@ class MainWindow(QMainWindow):
         self._active_mtime = mt
         active = profiles.get_active(self.ctx.mouse.id)
         if active != self._shown_active:
+            self.apply()   # a waiting change belongs to the profile that was shown
+            self._unsent.pop(self.ctx.mouse.id, None)   # the switch sent the new profile's settings
             self.say(f"Active profile is now '{active}'")
             self._refresh_profiles()
-            if not self.dirty and active:
+            if active:
                 self._show_profile(active)
 
     @staticmethod
@@ -351,6 +356,9 @@ class MainWindow(QMainWindow):
             return ()
 
     def _poll_hotplug(self):
+        if QApplication.activeModalWidget():   # don't rebuild the pages under an open dialog
+            self.hotplug.start()
+            return
         self._poll_active()
         sig = self._node_sig()
         if sig == self._last_nodes:
@@ -361,6 +369,7 @@ class MainWindow(QMainWindow):
             self.rescan()
 
     def rescan(self):
+        self.apply()
         cur = self.ctx.mouse.group if self.ctx else None
         self.mice = devices.detect()
         self._last_sig = self._mice_sig(self.mice)
@@ -375,7 +384,7 @@ class MainWindow(QMainWindow):
         if self.mice:
             self._device_changed(idx)
         else:
-            self.ctx = None
+            self.ctx = self._base = None
             self._clear_tabs()
             self.profile_combo.clear()
             self.profile_pill.setText("")
@@ -383,8 +392,11 @@ class MainWindow(QMainWindow):
             self.page_sub.setText("")
             self.device_sub.setText("Plug in a mouse, or press ⟳")
             self.device_name.setText("No mouse detected")
-        for w in (self.profile_combo, self.btn_save, self.btn_more, self.rename_btn):
+        for w in (self.profile_combo, self.btn_more, self.rename_btn):
             w.setEnabled(bool(self.mice))
+        for m in self.mice:   # changes another mouse missed while it was away
+            if m.id in self._unsent and m.id != self.ctx.mouse.id:
+                self._send(context_for(m), {})
         self.battery.set_mice(self.mice)
         if self.tray:
             self.tray.rebuild()
@@ -417,7 +429,13 @@ class MainWindow(QMainWindow):
         if idx < 0 or idx >= len(self.mice):
             return
         m = self.mice[idx]
+        if self.ctx and self.ctx.mouse.group != m.group:
+            self.apply()
         self.ctx = context_for(m)
+        self._base = None
+        self._retry_timer.stop()
+        missed = m.id in self._unsent
+        error = self._send(self.ctx, {}) if missed else ""
         hw = self.ctx.hardware
         self.device_name.setText(m.label)
         self.device_name.setToolTip(m.name if m.label != m.name else "")
@@ -431,6 +449,8 @@ class MainWindow(QMainWindow):
         self._build_tabs()
         self._refresh_profiles()
         self.load_current()
+        if missed:
+            self._report(error)
         self._battery_updated()
         self._restart_debug_hz()
 
@@ -516,7 +536,8 @@ class MainWindow(QMainWindow):
         page, lay = self._scroll_page()
         if hw and hw.write_only:
             note = QLabel("This mouse can't report its settings, so these are the last values MouseForge sent "
-                          "(factory defaults until you apply once).")
+                          "(factory defaults until you change something). If the mouse does something else, use "
+                          "⋯ → Send all settings again.")
             note.setObjectName("hint")
             note.setWordWrap(True)
             lay.addWidget(note)
@@ -1360,22 +1381,47 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ state
     def _mark_dirty(self, *_):
-        if self._loading:
-            return
-        self.dirty = True
-        self.status.setText("Unapplied changes")
-        self.apply_bar.setVisible(True)
+        """A control changed: apply it once nothing has changed for a moment."""
+        if not self._loading:
+            self._apply_timer.start()
+
+    @property
+    def dirty(self) -> bool:
+        return self._apply_timer.isActive()
 
     def _set_clean(self, text=""):
-        self.dirty = False
-        self.apply_bar.setVisible(False)
+        """The controls now show what's in use: later changes are compared with this."""
+        self._apply_timer.stop()
+        self._base = copy.deepcopy(self.collect())
         if text:
             self.show_toast(text)
 
     def show_toast(self, text: str, ms: int = 3500):
+        """ms = 0 keeps it up until the next one."""
         self.toast.setText(text)
+        self.toast.setToolTip("")
         self.toast.setVisible(True)
-        self._toast_timer.start(ms)
+        if ms:
+            self._toast_timer.start(ms)
+        else:
+            self._toast_timer.stop()
+
+    def _toast_ok(self, text: str):
+        undo = " — <a href='undo'>Undo</a>" if self._undo else ""
+        self.show_toast(f"<span style='color:#27ae60'>✓ {html.escape(text)}</span>{undo}", 7000)
+
+    def _toast_failed(self, error: str):
+        short = html.escape(error.strip().splitlines()[0][:90] if error.strip() else "unknown error")
+        undo = " · <a href='undo'>Undo</a>" if self._undo else ""
+        self.show_toast(f"<span style='color:#da4453'><b>Not applied:</b> {short}</span><br>Saved in the profile; "
+                        f"will retry when the mouse is back. <a href='retry'>Try now</a>{undo}", 0)
+        self.toast.setToolTip(error)
+
+    def _toast_link(self, what: str):
+        if what == "undo":
+            self.undo()
+        elif what == "retry":
+            self._retry()
 
     def _page_changed(self, row):
         self.page_title.setText(self.tabs.tabText(row))
@@ -1420,7 +1466,6 @@ class MainWindow(QMainWindow):
                 w.set(mot[k])
             self.buttons_map = dict(values.get("buttons", {}))
             self.shift_map = dict(values.get("buttons_shift", {}))
-            import copy
             self.app_rules = copy.deepcopy(values.get("app_buttons") or [])
             self.chord_list = copy.deepcopy(values.get("chords") or [])
             self._fill_buttons()
@@ -1430,9 +1475,7 @@ class MainWindow(QMainWindow):
     def load_current(self):
         if not self.ctx:   # no mouse connected
             return
-        if not self.ctx:
-            return
-        cur = self.ctx.read()
+        cur = profiles.merge_changes(self.ctx.read(), {}, self._unsent.get(self.ctx.mouse.id, {}))
         active = profiles.get_active(self.ctx.mouse.id)
         data = profiles.load(self.ctx.mouse.id, active) if active else None
         cur["buttons"] = (data or {}).get("buttons", {})
@@ -1447,52 +1490,159 @@ class MainWindow(QMainWindow):
         self.log.appendPlainText(text)
 
     # ------------------------------------------------------------------ apply
-    def _apply_device(self, vals) -> bool:
-        """Send hardware + pointer values to the mouse/desktop. Returns False (after telling the user) on error."""
+    def _send(self, ctx, values) -> str:
+        """Send hardware + pointer values, plus any that failed before. Returns "" or what went wrong;
+        values that didn't get through are kept for the next try."""
+        dev = ctx.mouse.id
+        todo = profiles.merge_changes(self._unsent.get(dev, {}), {}, {r: values.get(r) for r in ("hardware", "pointer")})
+        if not todo.get("hardware") and not todo.get("pointer"):
+            return ""
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            for line in self.ctx.apply(vals):
+            if (todo.get("hardware") and not ctx.hardware) or (todo.get("pointer") and not ctx.pointer):
+                raise BackendError("the mouse's driver isn't available right now")
+            for line in ctx.apply(todo):
                 self.say(line)
-        except (BackendError, OSError, ValueError) as e:
-            QApplication.restoreOverrideCursor()
-            self.say(f"ERROR: {e}")
-            QMessageBox.warning(self, APP_NAME, f"Could not apply settings:\n\n{e}")
-            return False
+        except Exception as e:   # also D-Bus and driver errors: this runs from timers, where they'd end the app
+            self._unsent[dev] = todo
+            return str(e) or type(e).__name__
         finally:
-            if QApplication.overrideCursor():
-                QApplication.restoreOverrideCursor()
-        return True
+            QApplication.restoreOverrideCursor()
+        self._unsent.pop(dev, None)
+        return ""
 
-    def apply(self):
+    def _report(self, error: str, text: str = "Applied"):
+        """Tell the user how it went, and plan another try if it didn't work."""
+        if not error:
+            self._retry_timer.stop()
+            self._toast_ok(text)
+            return
+        self.say(f"ERROR: {error}")
+        self._toast_failed(error)
+        self._retry_timer.start(RETRY_FIRST)
+
+    def _retry(self):
+        self._retry_timer.stop()
+        if not self.ctx or self.ctx.mouse.id not in self._unsent:
+            return
+        error = self._send(self.ctx, {})
+        if error:
+            self._toast_failed(error)
+            self._retry_timer.start(min(RETRY_MAX, self._retry_timer.interval() * 2))
+        else:
+            self._report("")
+
+    def _in_use(self, dev: str, name: str) -> bool:
+        return (profiles.get_active(dev) or "").lower() == name.lower()
+
+    def _save_data(self, dev: str, name: str, data: dict):
+        profiles.save(dev, name, device_name=data.get("device_name") or self.ctx.mouse.name,
+                      **{k: data.get(k) or ([] if k in ("app_buttons", "chords") else {}) for k in PARTS})
+
+    def _clean(self, vals: dict) -> dict:
+        """collect()ed values, checked by the drivers."""
+        out = dict(vals)
+        for role, backend in (("hardware", self.ctx.hardware), ("pointer", self.ctx.pointer)):
+            try:
+                out[role] = backend.clean(vals[role]) if backend else {}
+            except Exception:   # the mouse or its driver just went away: the controls only give valid values
+                pass
+        return out
+
+    def _target_profile(self) -> str:
+        """The profile the window shows; a new one holding the current settings if there isn't any."""
+        dev = self.ctx.mouse.id
+        for name in (self._shown_active, profiles.get_active(dev)):
+            if name and profiles.load(dev, name) is not None:
+                return name
+        name = profiles.unique_name(dev, "Default")
+        self._save_data(dev, name, self._clean(self._base))
+        profiles.set_active(dev, name)
+        self.say(f"Created profile '{name}' to hold your settings")
+        self._refresh_profiles()
+        return name
+
+    def apply(self) -> bool:
+        """Do the waiting changes now: store them in the profile shown and send them to the mouse.
+        Only what changed is stored and sent. False if the mouse didn't take them."""
+        self._apply_timer.stop()
+        if not self.ctx or self._base is None:
+            return True
+        vals, old = copy.deepcopy(self.collect()), self._base
+        if vals == old:
+            return True
+        dev = self.ctx.mouse.id
+        try:
+            name = self._target_profile()
+            before = profiles.load(dev, name) or {}
+            self._save_data(dev, name, profiles.merge_changes(before, self._clean(old), self._clean(vals)))
+            after = profiles.load(dev, name) or {}
+        except (OSError, ValueError) as e:
+            self.say(f"ERROR: {e}")
+            self.show_toast("<span style='color:#da4453'><b>Couldn't save the change:</b> "
+                            f"{html.escape(str(e))}</span>", 0)
+            return False
+        self._base = vals
+        self._undo.append({"dev": dev, "group": self.ctx.mouse.group, "name": name, "before": before, "after": after,
+                           "old": old, "new": vals})
+        del self._undo[:-UNDO_STEPS]
+        self.say(f"Saved in profile '{name}'")
+        if not self._in_use(dev, name):   # the service switched profile in the meantime
+            self._toast_ok(f"Saved in '{name}'")
+            return True
+        error = self._send(self.ctx, self._to_send(old, vals))
+        self._report(error)
+        return not error
+
+    @staticmethod
+    def _to_send(old: dict, new: dict) -> dict:
+        """The hardware and pointer settings of `new` that differ from `old`."""
+        out = {r: {k: v for k, v in new[r].items() if old[r].get(k) != v} for r in ("hardware", "pointer")}
+        if "onboard_slot" in out["hardware"]:   # settings are written to a slot: the new one needs them all
+            out["hardware"] = dict(new["hardware"])
+        return out
+
+    def undo(self):
+        """Take back the last change that was applied."""
         if not self.ctx:
             return
-        vals = self.collect()
-        if not self._apply_device(vals):
+        self.apply()
+        while self._undo:
+            u = self._undo.pop()
+            data = profiles.load(u["dev"], u["name"])
+            if data is not None:
+                break
+        else:
+            self.show_toast("Nothing to undo")
             return
-        # Button remaps live in the active profile; keep it in sync (create "Default" if needed)
-        dev = self.ctx.mouse.id
-        active = profiles.get_active(dev)
-        old_data = (profiles.load(dev, active) or {}) if active else {}
-        # ...and so does motion scaling, which the same service applies
-        old = (old_data.get("buttons", {}), old_data.get("buttons_shift", {}), motion.clean(old_data.get("motion")),
-               old_data.get("app_buttons", []), old_data.get("chords", []))
-        if (vals["buttons"], vals["buttons_shift"], vals["motion"], vals["app_buttons"], vals["chords"]) != old:
-            if not active:
-                active = "Default"
-                profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=vals["hardware"],
-                              pointer=vals["pointer"], buttons=vals["buttons"], buttons_shift=vals["buttons_shift"],
-                              motion=vals["motion"], app_buttons=vals["app_buttons"], chords=vals["chords"])
-                profiles.set_active(dev, active)
-                self.say(f"Created profile '{active}' to hold the button mappings and multipliers")
-                self._refresh_profiles()
-            else:
-                data = profiles.load(dev, active)
-                profiles.save(dev, active, device_name=self.ctx.mouse.name, hardware=data.get("hardware"),
-                              pointer=data.get("pointer"), buttons=vals["buttons"],
-                              buttons_shift=vals["buttons_shift"], motion=vals["motion"],
-                              app_buttons=vals["app_buttons"], chords=vals["chords"])
-                self.say(f"Button mappings and multipliers saved to profile '{active}'")
-        self._set_clean("<span style='color:#27ae60'>✓ Applied</span>")
+        try:
+            self._save_data(u["dev"], u["name"], profiles.merge_changes(data, u["after"], u["before"]))
+        except OSError as e:
+            self._undo.append(u)
+            self.show_toast(f"<span style='color:#da4453'>Couldn't undo: {html.escape(str(e))}</span>", 0)
+            return
+        here = u["dev"] == self.ctx.mouse.id
+        if here and (self._shown_active or "").lower() == u["name"].lower():
+            shown = {**self.collect(), "app_buttons": self.app_rules}   # with apps that have no overrides yet
+            self.show_values(profiles.merge_changes(shown, u["new"], u["old"]))
+            self._set_clean()
+        if not self._in_use(u["dev"], u["name"]):
+            self._toast_ok(f"Undone in '{u['name']}'")
+            return
+        ctx = self.ctx if here and self.ctx.mouse.group == u["group"] else next(
+            (context_for(m) for m in sorted(self.mice, key=lambda m: m.group != u["group"]) if m.id == u["dev"]), None)
+        values = self._to_send(u["new"], u["old"])
+        if ctx is None:   # unplugged: sent when it's back
+            self._unsent[u["dev"]] = profiles.merge_changes(self._unsent.get(u["dev"], {}), {}, values)
+            self._toast_ok("Undone; the mouse gets it when it's back")
+            return
+        self._report(self._send(ctx, values), "Undone")
+
+    def send_all(self):
+        """For mice that can't report their settings: make the mouse match what the window shows."""
+        if self.ctx:
+            self.apply()
+            self._report(self._send(self.ctx, self._clean(self.collect())), "Sent all settings")
 
     # ------------------------------------------------------------------ profiles
     def _show_profile(self, name):
@@ -1530,7 +1680,7 @@ class MainWindow(QMainWindow):
                 self.profile_combo.setCurrentIndex(i)
         self.profile_combo.blockSignals(False)
         has = bool(names)
-        for b in (self.btn_save, self.btn_rename, self.btn_delete, self.act_dup, self.act_export, self.act_share):
+        for b in (self.btn_rename, self.btn_delete, self.act_dup, self.act_export, self.act_share):
             b.setEnabled(has)
         self.profile_pill.setText(f"● {active}" if active else "No profile")
         if self.tray:
@@ -1544,11 +1694,7 @@ class MainWindow(QMainWindow):
             self.switch_profile(self.ctx, name)
 
     def switch_profile(self, ctx, name):
-        if self.dirty and ctx is self.ctx:
-            r = QMessageBox.question(self, APP_NAME, "Discard unapplied changes and switch profile?")
-            if r != QMessageBox.StandardButton.Yes:
-                self._refresh_profiles()
-                return
+        self.apply()   # a waiting change belongs to the profile it was made in
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             for line in profiles.apply(ctx, name, notify=not self.isVisible()):
@@ -1556,29 +1702,25 @@ class MainWindow(QMainWindow):
         except (BackendError, KeyError, OSError, ValueError) as e:
             self.say(f"ERROR: {e}")
             QApplication.restoreOverrideCursor()
+            self._refresh_profiles()   # the drop-down already shows the new name
             QMessageBox.warning(self, APP_NAME, f"Could not apply profile:\n\n{e}")
             return
         finally:
             if QApplication.overrideCursor():
                 QApplication.restoreOverrideCursor()
+        self._unsent.pop(ctx.mouse.id, None)
         if self.ctx and ctx.mouse.group == self.ctx.mouse.group:
+            self._retry_timer.stop()
             self._show_profile(name)
-            self._set_clean(f"<span style='color:#27ae60'>✓ Profile '{name}' applied</span>")
+            self._set_clean(f"<span style='color:#27ae60'>✓ Profile '{html.escape(name)}' applied</span>")
             self._refresh_profiles()
         elif self.tray:
             self.tray.rebuild()
 
-    def save_profile(self):
-        if not self.ctx:   # no mouse connected
-            return
-        name = self.profile_combo.currentData()
-        if not name:
-            return self.save_profile_as()
-        self._save(name)
-
     def save_profile_as(self):
         if not self.ctx:   # no mouse connected
             return
+        self.apply()
         name, ok = QInputDialog.getText(self, "Save profile", "Profile name:")
         if ok and name.strip():
             name = name.strip()
@@ -1590,23 +1732,16 @@ class MainWindow(QMainWindow):
     def _save(self, name):
         if not self.ctx:   # no mouse connected
             return
-        vals = self.collect()
-        hw = self.ctx.hardware.clean(vals["hardware"]) if self.ctx.hardware else {}
-        ptr = self.ctx.pointer.clean(vals["pointer"]) if self.ctx.pointer else {}
-        p = profiles.save(self.ctx.mouse.id, name, device_name=self.ctx.mouse.name, hardware=hw, pointer=ptr,
-                          buttons=vals["buttons"], buttons_shift=vals["buttons_shift"], motion=vals["motion"],
-                          app_buttons=vals["app_buttons"], chords=vals["chords"])
-        self.say(f"Saved profile '{name}' -> {p}")
+        self._save_data(self.ctx.mouse.id, name, self._clean(self.collect()))
+        self.say(f"Saved profile '{name}'")
         profiles.set_active(self.ctx.mouse.id, name)   # buttons are already in this profile
-        if self.dirty and not self._apply_device(vals):
-            self._refresh_profiles()
-            return
         self._set_clean(f"<span style='color:#27ae60'>✓ Saved '{html.escape(name)}'</span>")
         self._refresh_profiles()
 
     def rename_profile(self):
         if not self.ctx:   # no mouse connected
             return
+        self.apply()
         old = self.profile_combo.currentData()
         if not old:
             return
@@ -1617,6 +1752,9 @@ class MainWindow(QMainWindow):
             except (KeyError, ValueError) as e:
                 QMessageBox.warning(self, APP_NAME, f"Could not rename:\n\n{e}")
                 return
+            for u in self._undo:
+                if u["dev"] == self.ctx.mouse.id and u["name"].lower() == old.lower():
+                    u["name"] = new.strip()
             self._refresh_profiles()
 
     def duplicate_profile(self):
@@ -1625,6 +1763,7 @@ class MainWindow(QMainWindow):
         name = self.profile_combo.currentData()
         if not name:
             return
+        self.apply()
         new, ok = QInputDialog.getText(self, "Duplicate profile", "Name for the copy:", text=f"{name} copy")
         if ok and new.strip():
             final = profiles.duplicate(self.ctx.mouse.id, name, new.strip())
@@ -1638,6 +1777,7 @@ class MainWindow(QMainWindow):
         name = self.profile_combo.currentData()
         if not name:
             return
+        self.apply()
         default = os.path.join(os.path.expanduser("~"), f"{profiles.slugify(name)}.mouseforge.json")
         path, _ = QFileDialog.getSaveFileName(self, "Export profile", default, "MouseForge profile (*.json)")
         if path:
@@ -1649,6 +1789,7 @@ class MainWindow(QMainWindow):
             return
         name = self.profile_combo.currentData()
         if name:
+            self.apply()
             from .share_dialog import ShareDialog
             ShareDialog(self, self.ctx.mouse.id, name).exec()
 
@@ -1710,12 +1851,17 @@ class MainWindow(QMainWindow):
             return
         name = self.profile_combo.currentData()
         if name and QMessageBox.question(self, APP_NAME, f"Delete profile '{name}'?") == QMessageBox.StandardButton.Yes:
+            self.apply()
             profiles.delete(self.ctx.mouse.id, name)
+            self._undo = [u for u in self._undo if (u["dev"], u["name"].lower()) != (self.ctx.mouse.id, name.lower())]
             self.say(f"Deleted profile '{name}'")
             self._refresh_profiles()
 
     # ------------------------------------------------------------------ window
     def closeEvent(self, e):
+        if self.focusWidget():
+            self.focusWidget().clearFocus()   # a number still being typed counts
+        self.apply()
         if self.tray and self.tray.isVisible() and not self.really_quit:
             e.ignore()
             self.hide()
@@ -1844,6 +1990,8 @@ class Tray(QSystemTrayIcon):
             loading, self.win._loading = self.win._loading, True
             w.set(on)
             self.win._loading = loading
+            if self.win._base:   # already applied and saved: not a change of ours
+                self.win._base["pointer"][handedness.KEY] = bool(on)
         self.rebuild()
 
     def _switch(self, mouse, name):
@@ -1851,6 +1999,7 @@ class Tray(QSystemTrayIcon):
         self.win.switch_profile(ctx, name)
 
     def _quit(self):
+        self.win.apply()
         self.win.really_quit = True
         QApplication.quit()
 
