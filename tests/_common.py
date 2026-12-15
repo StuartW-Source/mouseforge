@@ -32,7 +32,10 @@ class Checker:
 
     def finish(self):
         print("ALL PASS" if self.ok else "SOME FAILED", flush=True)
-        sys.exit(0 if self.ok else 1)
+        sys.stderr.flush()
+        # Not sys.exit: windows a test left open are then torn down in no particular order, and on
+        # Ubuntu 24.04 (PyQt6 6.6) test_apps failed that way after passing every check.
+        os._exit(0 if self.ok else 1)
 
 
 def private_bus_if_taken(name: str):

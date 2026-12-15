@@ -65,8 +65,8 @@ try:
     check("Razer: Lighting page present", "Lighting" in tabs(), tabs())
     check("Razer: colour + effect controls", {"logo_color", "logo_effect", "scroll_color"} <= set(w.hw_widgets))
     check("Razer: battery pill", "63%" in w.battery_label.text(), w.battery_label.text())
-    check("card: short name, full name on hover", w.device_name.text() == "DeathAdder V2" and
-          w.device_name.toolTip() == "Razer DeathAdder V2", w.device_name.text())
+    check("card: short name, full name on hover", w.device_name.full == "DeathAdder V2" and   # .text() has line breaks that depend on the font
+          w.device_name.toolTip() == "Razer DeathAdder V2", w.device_name.full)
     check("card: no technical ids; they're on the Device page", not w.device_sub.isVisible() and
           "1532:0084" in w.info_label.text() and "OpenRazer" in w.info_label.text(), w.device_sub.text())
     check("card: a dropdown with several mice", w.device_combo.isVisible() and
