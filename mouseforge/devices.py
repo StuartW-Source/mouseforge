@@ -19,6 +19,7 @@ SYS_HIDRAW = Path("/sys/class/hidraw")
 EV_KEY, EV_REL = 0x01, 0x02
 REL_X, REL_WHEEL, REL_HWHEEL = 0x00, 0x08, 0x06
 BTN_LEFT = 0x110
+BTN_GAMEPAD, ABS_X, ABS_Y = 0x130, 0x00, 0x01
 
 BUTTON_NAMES = {
     0x110: ("BTN_LEFT", "Left button"),
@@ -183,10 +184,15 @@ class EventNode:
     name: str
     keys: set[int]
     rels: set[int]
+    abs: set[int] = field(default_factory=set)
 
     @property
     def is_pointer(self) -> bool:
         return REL_X in self.rels and BTN_LEFT in self.keys
+
+    @property
+    def is_gamepad(self) -> bool:
+        return BTN_GAMEPAD in self.keys and {ABS_X, ABS_Y} <= self.abs
 
     @property
     def mouse_buttons(self) -> set[int]:
@@ -283,6 +289,7 @@ def _event_nodes():
             name=_read(dev / "name"),
             keys=keys,
             rels=rels,
+            abs=_bitmask(_read(caps / "abs", "0")),
         )
         ident = {k: _read(dev / "id" / k, "0") for k in ("bustype", "vendor", "product")}
         yield node, dev, int(ident["bustype"], 16), int(ident["vendor"], 16), int(ident["product"], 16), _read(dev / "uniq")
@@ -316,7 +323,8 @@ def detect(include_keyboards: bool = False) -> list[Mouse]:
         if node.is_pointer and len(node.name) <= len(m.name):
             m.name = node.name
 
-    mice = [m for m in groups.values() if m.pointer_nodes]
+    # Game controllers can have a mouse node too, for a "mouse mode" (xpadneo, Steam Controller)
+    mice = [m for m in groups.values() if m.pointer_nodes and not any(e.is_gamepad for e in m.events)]
     # Filter out touchpads/tablets: they report ABS, not REL, so is_pointer already excludes them.
 
     # Attach hidraw nodes

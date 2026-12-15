@@ -87,6 +87,21 @@ ble = hid_dir(uhid, 0x046D, 0xB023, 9)
 event(ble, 40, "MX Master 3 Mouse", 0x046D, 0xB023, MOUSE_KEYS, MOUSE_RELS)
 (ble / "input/input40/id/bustype").write_text("0005\n")
 (ble / "input/input40/uniq").write_text("aa:bb:cc:dd:ee:ff\n")
+# Xbox controller over Bluetooth with the xpadneo driver: a gamepad plus a "Mouse" for its mouse mode
+pad = hid_dir(uhid, 0x045E, 0x0B13, 10)
+for n, name, keys, rels in ((41, "Xbox Wireless Controller", "7fdb000000000000 0 0 0 0", "0"),
+                            (42, "Xbox Wireless Controller Keyboard", KBD_KEYS, "0"),
+                            (43, "Xbox Wireless Controller Mouse", MOUSE_KEYS, MOUSE_RELS)):
+    event(pad, n, name, 0x045E, 0x028E, keys, rels)
+    (pad / f"input/input{n}/id/bustype").write_text("0005\n")
+    (pad / f"input/input{n}/uniq").write_text("44:16:22:00:00:01\n")
+(pad / "input/input41/capabilities/abs").write_text("3003f\n")
+# A mouse whose extra node claims every key, gamepad buttons included, but has no stick
+wide = usb_dev("1-4", 0x1111, 0x2222)
+wide_hid = hid_dir(wide / "1-4:1.0", 0x1111, 0x2222, 11)
+event(wide_hid, 44, "Wide Mouse", 0x1111, 0x2222, MOUSE_KEYS, MOUSE_RELS)
+event(wide_hid, 45, "Wide Mouse Keyboard", 0x1111, 0x2222, "ffffffffffffffff " * 4 + "fffffffffffffffe")
+(wide_hid / "input/input45/capabilities/abs").write_text("100000000\n")   # a volume knob
 # A uinput remapper device: software, must be skipped
 soft = root / "devices/virtual/input"
 event(soft, 50, "xremap pointer", 0x1234, 0x5678, MOUSE_KEYS, MOUSE_RELS)
@@ -103,6 +118,8 @@ if m:
 check("ordinary mouse still grouped by its USB device", 0x2036 in mice and
       {e.sysname for e in mice[0x2036].events} == {"event30", "event31"})
 check("Bluetooth LE (uhid) mouse detected", 0xB023 in mice and mice[0xB023].bus == 5)
+check("a game controller's mouse mode isn't a mouse", 0x028E not in mice, [m.name for m in mice.values()])
+check("a mouse claiming gamepad keys but no stick still is", 0x2222 in mice)
 check("uinput devices are not mice", 0x5678 not in mice)
 check("ordinary mouse keeps its hidraw", 0x2036 in mice and [h["sysname"] for h in mice[0x2036].hidraws] == ["hidraw8"])
 
