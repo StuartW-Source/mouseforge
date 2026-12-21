@@ -33,14 +33,6 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Looks
 
-- [x] Automation rules picked from a list: game presets, open, recent and installed apps
-- [x] Changes apply and save by themselves, with Undo
-- [x] Clearer profile switcher and a tidier mouse card with short names
-- [x] Interactive mouse diagram on the Buttons page (generic shapes)
-- [x] Simple first: less-used settings under a remembered "More settings" on each page
-- [x] One pointer speed and one scroll speed on every desktop; a Device page in plain words
-- [x] Visual macro editor: steps in a list, dragged into order, with the text form one click away
-- [x] First-run walkthrough: finds the mouse, shows how to install its driver, starts the service, starter profile
 - [ ] Per-model mouse art for the diagram
 - [ ] Live DPI stage colours shown as the mouse's actual LED colours
 - [ ] Plasma widget / GNOME extension for battery and active profile in the panel
@@ -57,6 +49,9 @@ Planned work, grouped by theme. Ticked items have shipped. Suggestions and repor
 
 ## Shipped
 
+- [x] 1.5.0: friendlier app: changes apply by themselves with Undo, a drawing of the mouse, apps and games picked
+      from a list, macros as a list of steps, a first-run walkthrough, simpler Pointer and Device pages with
+      "More settings", a clearer profile switcher; Detect a button says what each one does
 - [x] 1.4.0: share codes, link import and the profile library; sensitivity calculator; left/right-handed toggle;
       click lock, dwell click and precision toggle; switch-health history; mouse nicknames; a profile on connect
 - [x] 1.3.0: battery history and time left, macro recorder, game-aware profiles, chorded buttons

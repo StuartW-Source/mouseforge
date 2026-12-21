@@ -1,5 +1,5 @@
 Name:           mouseforge
-Version:        1.4.0
+Version:        1.5.0
 Release:        1%{?dist}
 Summary:        Configure any mouse: DPI, polling rate, lighting, remapping and per-app profiles
 
@@ -74,5 +74,8 @@ PYTHONPATH=%{buildroot}%{python3_sitelib} %{python3} -c "import mouseforge.cli, 
 %{_metainfodir}/io.github.stuartw_source.mouseforge.metainfo.xml
 
 %changelog
+* Mon Dec 21 2026 StuartW-Source <173950430+StuartW-Source@users.noreply.github.com> - 1.5.0-1
+- Friendlier app: changes apply by themselves with Undo, mouse drawing, app picker, macro list, first-run walkthrough
+
 * Sun Dec 13 2026 StuartW-Source <173950430+StuartW-Source@users.noreply.github.com> - 1.4.0-1
 - First Fedora package: sharing, accessibility, switch health, sensitivity calculator

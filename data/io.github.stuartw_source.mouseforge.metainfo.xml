@@ -35,6 +35,20 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.5.0" date="2026-12-21">
+      <description>
+        <p>A much friendlier app:</p>
+        <ul>
+          <li>Changes apply and save by themselves, with Undo</li>
+          <li>A drawing of your mouse: click a button, or press it, to change what it does</li>
+          <li>Pick apps and games for automatic profiles from a list instead of typing window names</li>
+          <li>Build macros as a list of steps, including typing text for your keyboard layout</li>
+          <li>A walkthrough on first start: your mouse, its driver, button remapping and a starter profile</li>
+          <li>Simpler pages, with less-used settings under "More settings"</li>
+          <li>Fixed: game controllers are no longer listed as mice</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.0" date="2026-12-13">
       <description>
         <p>Sharing, accessibility and switch health:</p>
